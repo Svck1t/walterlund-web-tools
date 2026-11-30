@@ -115,11 +115,11 @@ function guardarColor_(c) {
 
 const claveProd_ = p => [p.folio, p.codigo, Number(p.kg)].join('|');
 
-function doGet() {
+function doGet_VIEJO() {   // la web usa doGet de KaoCache.gs (con caché)
   return json_(todo_());
 }
 
-function doPost(e) {
+function doPost_VIEJO(e) {   // la web usa doPost de KaoCache.gs (borra el caché)
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {

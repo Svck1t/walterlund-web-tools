@@ -86,6 +86,22 @@ const ProduccionKaoSection = (() => {
   const anios = () => [...new Set(D.producciones.map(p => String(p.fecha).slice(0, 4)))].sort().reverse();
 
   // ---------- datos ----------
+  // Copia local de lo último que respondió la planilla: la sección se muestra al instante con eso
+  // y se actualiza en segundo plano (el Apps Script tarda 4–6 s y a veces mucho más).
+  const CACHE_KEY = 'wl_kao_cache_v1';
+  let desdeCache = 0, avisoCache = '';   // hora (ms) de la copia que se está mostrando; 0 = datos frescos
+  function usarCache() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (!c || !c.D || !(c.D.colores || []).length) return false;
+      D = c.D; modo = 'api'; desdeCache = c.at || 1; errorCarga = '';
+      unificarClientes(); indexar();
+      if (!anio || !anios().includes(anio)) anio = anios()[0] || '';
+      return true;
+    } catch (_) { return false; }
+  }
+  function guardarCache() { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), D })); } catch (_) {} }
+
   async function cargar(intento = 1) {
     errorCarga = '';
     try {
@@ -99,7 +115,10 @@ const ProduccionKaoSection = (() => {
       if (!(d.colores || []).length && intento < 3) { await new Promise(res => setTimeout(res, 1500 * intento)); return cargar(intento + 1); }
       modo = 'api';
       D = { config: d.config || {}, materias: d.materias || [], colores: d.colores || [], producciones: d.producciones || [], ordenes: d.ordenes || [] };
+      desdeCache = 0; guardarCache();
     } catch (err) {
+      // si ya se está mostrando la copia guardada, se mantiene (no se cae a la vista previa)
+      if (desdeCache && !err.local) { errorCarga = ''; avisoCache = err.message; return; }
       if (!err.local) errorCarga = err.message;
       modo = 'local';
       const s = await (await fetch(SEED_URL, { cache: 'no-store' })).json();
@@ -359,15 +378,19 @@ const ProduccionKaoSection = (() => {
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
-    await cargar();
-    dibujar();
+    avisoCache = '';
+    if (usarCache()) dibujar();          // al instante, con la última copia
+    await cargar();                       // y se actualiza con la planilla
+    if (root && document.body.contains(root)) dibujar();
     sincronizarSoftland();
   }
 
   function dibujar() {
     if (!root) return;
     const nAct = D.colores.filter(activo).length;
-    root.querySelector('#pk-meta').innerHTML = `${nf(D.colores.length)} colores (${nf(nAct)} activos) · ${nf(D.materias.length)} materias primas · ${nf(D.producciones.length)} producciones registradas`;
+    const hhmm = t => new Date(t).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    root.querySelector('#pk-meta').innerHTML = `${nf(D.colores.length)} colores (${nf(nAct)} activos) · ${nf(D.materias.length)} materias primas · ${nf(D.producciones.length)} producciones registradas`
+      + (desdeCache ? (avisoCache ? ` · <span class="pk-gris" title="${esc(avisoCache)}">⚠️ mostrando la copia de las ${hhmm(desdeCache)} (la planilla no respondió)</span>` : ' · <span class="pk-gris">actualizando…</span>') : '');
     const banner = modo === 'local'
       ? `<div class="pk-note">👀 <b>Vista previa:</b> todavía no está conectada la Google Sheet${errorCarga ? ' (' + esc(errorCarga) + ')' : ''}. Puedes revisar y probar todo, pero los cambios <b>no se guardan</b>. Para activarlo: publica <code>gas/ProduccionKaoAPI.gs</code> y pega la URL en <code>api/kao.js</code>.</div>`
       : (!D.colores.length ? `<div class="pk-note">Cargando datos iniciales…</div>` : '');

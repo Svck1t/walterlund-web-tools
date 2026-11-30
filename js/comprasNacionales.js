@@ -43,6 +43,7 @@ const ComprasNacionalesSection = (() => {
 
   async function subir(file) {
     try {
+      await Libs.xlsx();
       if (typeof XLSX === 'undefined' || typeof SoftlandRecepciones === 'undefined') throw new Error('No se cargó el lector de Excel');
       const res = SoftlandRecepciones.parse(XLSX.read(await file.arrayBuffer(), { type: 'array' }), XLSX);
       const compras = res.docs.filter(x => !/devoluci/i.test(x.concepto));

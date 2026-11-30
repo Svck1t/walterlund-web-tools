@@ -197,6 +197,7 @@ const ProduccionKaoSection = (() => {
   async function leerArchivo(file) {
     aviso('Leyendo ' + esc(file.name) + '…');
     try {
+      await Libs.xlsx();
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
@@ -272,6 +273,7 @@ const ProduccionKaoSection = (() => {
   async function leerCorreos(file) {
     aviso('Leyendo correos…');
     try {
+      await Libs.xlsx();
       const wb = XLSX.read((await file.text()).replace(/^\uFEFF/, ''), { type: 'string' });
       const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
       const recs = parsearCorreos(filas);

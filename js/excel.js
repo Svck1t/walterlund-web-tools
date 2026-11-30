@@ -88,7 +88,7 @@ const ExcelReader = (() => {
    * con un array de objetos: { codGrupo, grupo, codProducto, producto, pesoUnitario, stockTotal }
    */
   function readFile(file) {
-    return new Promise((resolve, reject) => {
+    return Libs.xlsx().then(() => new Promise((resolve, reject) => {
       const reader = new FileReader();
 
       reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
@@ -165,7 +165,7 @@ const ExcelReader = (() => {
       };
 
       reader.readAsArrayBuffer(file);
-    });
+    }));
   }
 
   return { readFile };

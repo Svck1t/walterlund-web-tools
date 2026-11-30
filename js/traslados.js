@@ -334,6 +334,7 @@ const TrasladosSection = (() => {
     const prev = root.querySelector('#tr-preview');
     prev.innerHTML = `<div class="tr-card tr-prev">Leyendo <b>${esc(file.name)}</b>…</div>`;
     try {
+      await Libs.xlsx();
       if (!window.XLSX) throw new Error('No está cargada la librería para leer Excel');
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
       const ws = wb.Sheets[wb.SheetNames[0]];

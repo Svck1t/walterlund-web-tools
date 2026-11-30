@@ -1086,7 +1086,8 @@ const NotasCreditoSection = (() => {
     </div>`;
   }
   // Carga el "Informe de Guías de Recepción" (Devolución de Cliente) exportado de Softland
-  function abrirSoftland() {
+  async function abrirSoftland() {
+    try { await Libs.xlsx(); } catch (_) {}
     if (typeof XLSX === 'undefined' || typeof SoftlandRecepciones === 'undefined') { toast('No se cargó el lector de Excel', true); return; }
     let docs = [];
     const d = abrirDlg('Informe de devoluciones de Softland', `
@@ -1124,7 +1125,8 @@ const NotasCreditoSection = (() => {
 
   // ============ IMPORTAR HISTORIAL DE TELEGRAM ============
   // Lee la hoja "Resumen por factura" del Excel exportado del grupo y, si se eligen, sube las fotos (F_<n°>_msg<id>.jpg)
-  function abrirImport() {
+  async function abrirImport() {
+    try { await Libs.xlsx(); } catch (_) {}
     if (typeof XLSX === 'undefined') { toast('No se cargó la librería de Excel', true); return; }
     let filas = [];
     const d = abrirDlg('Importar historial de Telegram', `

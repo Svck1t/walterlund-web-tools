@@ -160,6 +160,7 @@ const SolicitudProductosSection = (() => {
 
   async function pdf(soloPedido) {
     if (!recs || !st.destino || !st.origen) { alert('Elige primero tu sucursal y la bodega a la que pides.'); return; }
+    try { await Libs.pdf(); } catch (_) {}
     if (!window.jspdf || !window.jspdf.jsPDF) { alert('No se cargó la librería de PDF'); return; }
     const lista = soloPedido ? recs.filter(r => pedido[r.codProducto]) : recs.filter(r => stockEn(r, st.origen) > 0 || pedido[r.codProducto]);
     if (!lista.length) { alert(soloPedido ? 'Aún no ingresas cantidades.' : 'La bodega que envía no tiene productos con stock.'); return; }

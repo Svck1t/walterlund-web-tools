@@ -34,6 +34,15 @@ module.exports = async (req, res) => {
       res.status(d.ok ? 200 : 500).json(d.ok ? { ok: true, filas: d.filas || d.nc, nc: d.filas || d.nc } : { ok: false, error: d.error || 'Error' });
       return;
     }
+    // Recepciones de Softland: ?recepciones=02 (compras con factura) · ?recepciones=10 (producción a bodega)
+    if (req.query && req.query.recepciones) {
+      const c = String(req.query.recepciones);
+      if (!/^(02|10)$/.test(c)) { res.status(400).json({ ok: false, error: 'Concepto inválido' }); return; }
+      const r = await fetch(`${GUIAS_APPS_URL}?t=${encodeURIComponent(GUIAS_READ_TOKEN)}&recepciones=${c}`, { redirect: 'follow' });
+      const d = await r.json();
+      res.status(d.ok ? 200 : 500).json(d.ok ? { ok: true, docs: d.docs || [] } : { ok: false, error: d.error || 'Error' });
+      return;
+    }
     // Factura/boleta por N° (para completar el formulario de Notas de Crédito)
     if (req.query && req.query.doc) {
       const doc = String(req.query.doc).toUpperCase().trim();

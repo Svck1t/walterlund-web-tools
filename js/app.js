@@ -149,6 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const section = item.dataset.section;
       setActive(item);
       actual = { section, desde: Date.now(), n: 0 };
+      window.WL_SECCION = section;
       loadSection(section);
       history.replaceState(null, '', section === 'bodega' ? '#bodega' : '#');
       if (mq.matches) abrirMovil(false); // en teléfono, cerrar el menú al elegir
@@ -195,8 +196,12 @@ document.addEventListener('DOMContentLoaded', () => {
     tRedibujo = setTimeout(intentar, 1200);   // junta varias respuestas que llegan casi juntas
   });
 
+  // "¿Cómo funciona?": guía de la sección actual (js/ayuda.js)
+  window.WL_SECCION = 'inicio';
+  document.getElementById('btnAyuda')?.addEventListener('click', () => Ayuda.abrir(window.WL_SECCION));
+
   // Carga inicial: Inicio (resumen del día)
   const itemBodega = document.querySelector('.nav-item[data-section="bodega"]');
-  if (location.hash === '#bodega' && itemBodega) { setActive(itemBodega); actual = { section: 'bodega', desde: Date.now(), n: 0 }; loadSection('bodega'); }
+  if (location.hash === '#bodega' && itemBodega) { setActive(itemBodega); actual = { section: 'bodega', desde: Date.now(), n: 0 }; window.WL_SECCION = 'bodega'; loadSection('bodega'); }
   else loadSection('inicio');
 });

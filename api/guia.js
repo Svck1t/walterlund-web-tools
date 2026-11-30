@@ -40,7 +40,10 @@ module.exports = async (req, res) => {
       if (!/^(02|10)$/.test(c)) { res.status(400).json({ ok: false, error: 'Concepto inválido' }); return; }
       const r = await fetch(`${GUIAS_APPS_URL}?t=${encodeURIComponent(GUIAS_READ_TOKEN)}&recepciones=${c}`, { redirect: 'follow' });
       const d = await r.json();
-      res.status(d.ok ? 200 : 500).json(d.ok ? { ok: true, docs: d.docs || [] } : { ok: false, error: d.error || 'Error' });
+      // ?desde=YYYY-MM-DD: solo documentos desde esa fecha (Kao solo necesita lo reciente: 2,5 MB -> ~100 KB)
+      const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.desde || '')) ? String(req.query.desde) : '';
+      const docs = (d.docs || []).filter(x => !desde || String(x.fecha || '') >= desde);
+      res.status(d.ok ? 200 : 500).json(d.ok ? { ok: true, docs } : { ok: false, error: d.error || 'Error' });
       return;
     }
     // Factura/boleta por N° (para completar el formulario de Notas de Crédito)

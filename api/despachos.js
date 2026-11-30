@@ -21,7 +21,14 @@ module.exports = async (req, res) => {
       // pasa todos los parámetros (m, tipo, …) al Apps Script
       const qs = new URLSearchParams(Object.assign({ action: 'list' }, req.query || {})).toString();
       const r = await fetch(`${APPS_SCRIPT_URL}?${qs}`);
-      res.status(200).json(await r.json());
+      const d = await r.json();
+      // Informes cargados a mano (Compras nacionales): ?antes=YYYY-MM-DD deja solo lo anterior a esa fecha
+      // (lo posterior ya viene directo de Softland; así se mandan ~3,6 MB menos)
+      const antes = String((req.query && req.query.antes) || '');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(antes) && d && Array.isArray(d.informes)) {
+        d.informes = d.informes.map(inf => ({ ...inf, docs: (inf.docs || []).filter(x => String(x.fecha || '') < antes) })).filter(inf => inf.docs.length);
+      }
+      res.status(200).json(d);
       return;
     }
 

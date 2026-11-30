@@ -202,7 +202,9 @@ const ProduccionKaoSection = (() => {
     if (autoHecho || modo !== 'api') return;
     autoHecho = true;
     try {
-      const r = await fetch('/api/guia?recepciones=10', { cache: 'no-store' });
+      // solo los últimos 60 días: lo anterior ya está agregado (2,5 MB -> ~100 KB)
+      const desde = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+      const r = await fetch('/api/guia?recepciones=10&desde=' + desde, { cache: 'no-store' });
       const d = await r.json();
       if (!d.ok) throw new Error(d.error || 'Respuesta inválida');
       const lineas = [];

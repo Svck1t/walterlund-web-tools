@@ -27,7 +27,7 @@ const ComprasNacionalesSection = (() => {
       // Directo de Softland (guías de recepción E-02, cada 10 min) + informes cargados antes a mano (historial anterior)
       const [rs, ri] = await Promise.all([
         fetch('/api/guia?recepciones=02', { cache: 'no-store' }).then(r => r.json()),
-        fetch(`${API}?m=inf&tipo=compras&todos=1`, { cache: 'no-store' }).then(r => r.json()).catch(() => ({ ok: false }))
+        fetch(`${API}?m=inf&tipo=compras&todos=1&antes=2024-01-01`, { cache: 'no-store' })   // desde 2024 lo trae Softland.then(r => r.json()).catch(() => ({ ok: false }))
       ]);
       if (!rs.ok) throw new Error(rs.error || 'Respuesta inválida de Softland');
       informes = ri.ok ? ri.informes || [] : [];

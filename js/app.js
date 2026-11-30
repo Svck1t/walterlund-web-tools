@@ -148,6 +148,7 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const section = item.dataset.section;
       setActive(item);
+      actual = { section, desde: Date.now(), n: 0 };
       loadSection(section);
       history.replaceState(null, '', section === 'bodega' ? '#bodega' : '#');
       if (mq.matches) abrirMovil(false); // en teléfono, cerrar el menú al elegir
@@ -179,8 +180,23 @@ document.addEventListener('DOMContentLoaded', () => {
     alert('Cerrar sesión: pendiente de conectar con el sistema de autenticación.');
   });
 
+  // Datos nuevos en segundo plano (js/cacheRed.js): la sección se abrió con la copia guardada y llegó
+  // algo distinto -> se vuelve a dibujar, solo si recién se abrió (20 s) y no estás escribiendo ni con una ventana abierta.
+  let actual = { section: 'inicio', desde: Date.now(), n: 0 }, tRedibujo = null;
+  const ocupado = () => { const a = document.activeElement; return (a && content.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('dialog[open]'); };
+  window.addEventListener('wl:datos-nuevos', () => {
+    if (Date.now() - actual.desde > 20000 || actual.n >= 3 || ['control-facturas', 'bodega'].includes(actual.section)) return;
+    clearTimeout(tRedibujo);
+    const intentar = (n = 0) => {
+      if (Date.now() - actual.desde > 30000) return;
+      if (ocupado()) { if (n < 10) tRedibujo = setTimeout(() => intentar(n + 1), 1500); return; }
+      const y = window.scrollY; actual.n++; loadSection(actual.section); window.scrollTo(0, y);
+    };
+    tRedibujo = setTimeout(intentar, 1200);   // junta varias respuestas que llegan casi juntas
+  });
+
   // Carga inicial: Inicio (resumen del día)
   const itemBodega = document.querySelector('.nav-item[data-section="bodega"]');
-  if (location.hash === '#bodega' && itemBodega) { setActive(itemBodega); loadSection('bodega'); }
+  if (location.hash === '#bodega' && itemBodega) { setActive(itemBodega); actual = { section: 'bodega', desde: Date.now(), n: 0 }; loadSection('bodega'); }
   else loadSection('inicio');
 });

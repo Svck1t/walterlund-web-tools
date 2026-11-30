@@ -89,6 +89,30 @@
     },
     "api/despachos.js": {
       "maxDuration": 60
+    },
+    "api/kao.js": {
+      "maxDuration": 60
+    },
+    "api/guia.js": {
+      "maxDuration": 60
+    },
+    "api/traslados.js": {
+      "maxDuration": 60
+    },
+    "api/parciales.js": {
+      "maxDuration": 60
+    },
+    "api/llegadas.js": {
+      "maxDuration": 60
+    },
+    "api/packing-lists.js": {
+      "maxDuration": 60
+    },
+    "api/stock-niveles.js": {
+      "maxDuration": 60
+    },
+    "api/descargas.js": {
+      "maxDuration": 60
     }
   }
 }

@@ -270,7 +270,6 @@ const NotasCreditoSection = (() => {
           <label class="nc-quien" title="Queda registrado en el historial de cada NC">👤 <input id="nc-quien" list="nc-nombres" placeholder="Tu nombre" value="${esc(quien())}"></label>
           <button class="nc-b" id="nc-ref">🔄</button>
           <button class="nc-b" id="nc-imp">📥 Importar Telegram</button>
-          <button class="nc-b" id="nc-soft" title="Informe de Guías de Recepción · Devolución de Cliente">📥 Informe Softland</button>
           <button class="nc-b" id="nc-pres" title="Solicitud hecha en persona (sin pasar por el grupo)">🏬 Solicitud presencial</button>
           <button class="nc-b nc-pri" id="nc-new">➕ Nueva solicitud</button>
         </div>
@@ -300,7 +299,6 @@ const NotasCreditoSection = (() => {
     $('#nc-new').addEventListener('click', () => abrirForm(null));
     $('#nc-pres').addEventListener('click', abrirPresencial);
     $('#nc-imp').addEventListener('click', abrirImport);
-    $('#nc-soft').addEventListener('click', abrirSoftland);
     $('.nc-tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { st.tab = t.dataset.tab; dibujar(); } });
     $('#nc-q').addEventListener('input', e => { st.q = e.target.value; dibujarLista(); });
     $('#nc-bod').addEventListener('change', e => { st.bod = e.target.value; dibujarLista(); });
@@ -1085,44 +1083,6 @@ const NotasCreditoSection = (() => {
         <tbody>${(g.lineas || []).map(l => `<tr><td><b>${esc(l.codigo)}</b></td><td>${esc(l.descripcion)}</td><td class="num">${nf(l.cantidad) || l.cantidad}</td><td>${esc(l.um)}</td><td class="num">${plata(l.precio)}</td><td class="num">${plata(l.total)}</td></tr>`).join('')}</tbody></table></div>`).join('')}
     </div>`;
   }
-  // Carga el "Informe de Guías de Recepción" (Devolución de Cliente) exportado de Softland
-  async function abrirSoftland() {
-    try { await Libs.xlsx(); } catch (_) {}
-    if (typeof XLSX === 'undefined' || typeof SoftlandRecepciones === 'undefined') { toast('No se cargó el lector de Excel', true); return; }
-    let docs = [];
-    const d = abrirDlg('Informe de devoluciones de Softland', `
-      <p class="nc-p">Elige el <b>Informe de Guías de Recepción</b> exportado de Softland con concepto <b>Devolución de Cliente</b> (.xls).
-        Cada guía se suma a la NC de su factura o boleta. Si la NC no existe, se crea como <i>Registrada en bodega</i>. Cargar el mismo informe dos veces no duplica nada.</p>
-      <input type="file" id="s-xls" accept=".xls,.xlsx" class="nc-in">
-      <div id="s-prev" class="nc-p"></div>`, 'Cargar', async dd => {
-      if (!docs.length) throw new Error('Elige primero el informe');
-      const r = await post({ action: 'nc_softland', docs });
-      toast(`Softland: ${r.actualizadas} NC actualizadas · ${r.nuevas} nuevas${r.iguales ? ` · ${r.iguales} ya estaban` : ''}`);
-      st.filtro = 'todas'; st.sel = null;
-      await cargar();
-    });
-    d.querySelector('#s-xls').addEventListener('change', async e => {
-      const f = e.target.files[0]; if (!f) return;
-      const prev = d.querySelector('#s-prev');
-      try {
-        const res = SoftlandRecepciones.parse(XLSX.read(await f.arrayBuffer(), { type: 'array' }), XLSX);
-        const otros = res.docs.filter(x => !/devoluci/i.test(x.concepto));
-        docs = res.docs.filter(x => /devoluci/i.test(x.concepto));
-        if (!docs.length) throw new Error('El informe no trae guías con concepto "Devolución de Cliente"');
-        const tipoDe = x => String(x.dcto).replace(/\D/g, '').length >= 6 ? 'Factura' : 'Boleta';
-        const tiene = x => notas.some(n => n.docNum === String(x.dcto).replace(/\D/g, '') && n.docTipo === tipoDe(x) && n.estado !== 'ANULADA');
-        const ya = docs.filter(x => notas.some(n => devsDe(n).some(g => String(g.folio) === String(x.folio))));
-        const conNC = docs.filter(x => tiene(x) && !ya.includes(x));
-        const sinNC = docs.filter(x => !tiene(x));
-        const porBod = {}; docs.forEach(x => { porBod[x.bodega] = (porBod[x.bodega] || 0) + 1; });
-        prev.innerHTML = `Período ${fCorta(res.periodo.desde)} – ${fCorta(res.periodo.hasta)}: <b>${docs.length}</b> devoluciones por <b>${plata(docs.reduce((s, x) => s + x.total, 0))}</b>
-          (${Object.entries(porBod).map(([b, c]) => `${esc(b)} ${c}`).join(' · ')}).<br>
-          ✓ ${conNC.length} se suman a una NC existente · ➕ ${sinNC.length} crean NC nueva${ya.length ? ` · ${ya.length} ya estaban cargadas` : ''}${otros.length ? `<br><span class="nc-dim">Se ignoran ${otros.length} guías de otro concepto.</span>` : ''}
-          ${sinNC.length ? `<details class="nc-mt"><summary>Ver las que crean NC nueva</summary><div class="nc-tw"><table class="nc-t"><thead><tr><th>Doc.</th><th>Cliente</th><th>Bodega</th><th>Fecha</th><th class="num">Total</th></tr></thead><tbody>${sinNC.map(x => `<tr><td>${tipoDe(x) === 'Boleta' ? 'B' : 'F'} ${esc(x.dcto)}</td><td>${esc(x.origen)}</td><td>${esc(x.bodega)}</td><td>${fCorta(x.fecha)}</td><td class="num">${plata(x.total)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
-      } catch (err) { docs = []; prev.innerHTML = `<span class="nc-err">${esc(err.message)}</span>`; }
-    });
-  }
-
   // ============ IMPORTAR HISTORIAL DE TELEGRAM ============
   // Lee la hoja "Resumen por factura" del Excel exportado del grupo y, si se eligen, sube las fotos (F_<n°>_msg<id>.jpg)
   async function abrirImport() {

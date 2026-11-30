@@ -11,7 +11,7 @@ const InicioSection = (() => {
   const TRASLADOS_API = '/api/traslados';
   const DESPACHOS_API = '/api/despachos';   // Parciales y Notas de Crédito
   const POR_EMITIR = ['SOLICITADA', 'PEND_DEVOLUCION', 'EN_BODEGA'];
-  const EST_NC = { SOLICITADA: 'Solicitadas', PEND_DEVOLUCION: 'Esperando devolución', EN_BODEGA: 'En bodega' };
+  const EST_NC = { SOLICITADA: 'Solicitadas', PEND_DEVOLUCION: 'Esperando devolución', EN_BODEGA: 'En bodega', EMITIDA: 'Sin NC en Softland' };
   const MES3 = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const plata = v => '$' + Math.round(Number(v) || 0).toLocaleString('es-CL');
   const millones = v => '$' + (Number(v || 0) / 1e6).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' M';
@@ -238,16 +238,23 @@ const InicioSection = (() => {
 
   // ---------- Notas de crédito ----------
   async function cargarNC(hoyIso) {
-    const d = await (await fetch(`${DESPACHOS_API}?m=nc`, { cache: 'no-store' })).json();
+    const [d, sf] = await Promise.all([
+      fetch(`${DESPACHOS_API}?m=nc`, { cache: 'no-store' }).then(r => r.json()),
+      fetch('/api/guia?lista=nc', { cache: 'no-store' }).then(r => r.json()).catch(() => null)]);
     if (!d.ok) throw new Error(d.error || 'Respuesta inválida');
     const notas = (d.notas || []).filter(n => n.estado !== 'ANULADA');
-    const pend = notas.filter(n => POR_EMITIR.includes(n.estado));
+    // igual que en Notas de Crédito: "emitida" en la web pero sin NC en Softland también cuenta como por emitir
+    const conNc = new Set(sf && sf.ok ? (sf.filas || sf.nc || []).map(f => String(f[2]) + String(f[3]).trim()) : []);
+    const sinSf = n => !!(sf && sf.ok) && n.estado === 'EMITIDA' && String(n.fechaEmision || n.fechaSolicitud || '') >= '2025-01-01'
+      && !conNc.has('F' + String(n.docNum).trim()) && !conNc.has('B' + String(n.docNum).trim());
+    const pend = notas.filter(n => POR_EMITIR.includes(n.estado) || sinSf(n));
     const edad = n => Math.max(0, dia(hoyIso) - dia(n.fechaSolicitud || hoyIso));
     const viejas = pend.filter(n => edad(n) > 5).sort((a, b) => edad(b) - edad(a));
     const mes = hoyIso.slice(0, 7);
     const emitMes = notas.filter(n => n.estado === 'EMITIDA' && String(n.fechaEmision || '').startsWith(mes));
     const solMes = notas.filter(n => String(n.fechaSolicitud || '').startsWith(mes));
     const porEst = {}; pend.forEach(n => { porEst[n.estado] = (porEst[n.estado] || 0) + 1; });
+    const ORDEN_EST = [...POR_EMITIR, 'EMITIDA'];
     kpi('k-nc', nf(pend.length), viejas.length ? `${viejas.length} con más de 5 días` : 'al día', viejas.length ? 'bad' : pend.length ? 'warn' : 'ok');
     pintar('in-nc', `
       <div class="in-minis">
@@ -256,7 +263,7 @@ const InicioSection = (() => {
         ${mini('Solicitadas este mes', nf(solMes.length))}
         ${mini('Emitidas este mes', nf(emitMes.length), 'ok')}
       </div>
-      ${pend.length ? `<div class="in-chips in-mt">${POR_EMITIR.filter(e => porEst[e]).map(e => `<span>${EST_NC[e]} <b>${porEst[e]}</b></span>`).join('')}</div>` : ''}
+      ${pend.length ? `<div class="in-chips in-mt">${ORDEN_EST.filter(e => porEst[e]).map(e => `<span>${EST_NC[e]} <b>${porEst[e]}</b></span>`).join('')}</div>` : ''}
       ${viejas.length ? `<h4>Para analizar (más antiguas)</h4><ul class="in-list">${viejas.slice(0, 5).map(n => `<li class="in-warnli"><b>${esc(n.docTipo === 'Boleta' ? 'B' : 'F')} ${esc(n.docNum)}</b> <span class="in-nombre">${esc(n.cliente || '')}</span>
         <span>${esc(EST_NC[n.estado] || n.estado)} · ${edad(n)} días · ${esc(n.bodega || '')}${n.motivo ? ' · ' + esc(n.motivo) : ''}</span></li>`).join('')}</ul>` : '<p class="in-vacio">Ninguna lleva más de 5 días sin emitir. 👍</p>'}`);
   }

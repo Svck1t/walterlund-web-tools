@@ -138,13 +138,31 @@ const ComprasNacionalesSection = (() => {
       const cols = MES3.map((l, i) => { const mm = String(i + 1).padStart(2, '0'); return { l, mm, a: sum(delMes(`${y}-${mm}`), x => x.total), b: sum(delMes(`${ya}-${mm}`), x => x.total) }; });
       const max = Math.max(1, ...cols.flatMap(c => [c.a, c.b]));
       const porAnio = agrupar(docs.filter(x => !st.bodega || x.bodega === st.bodega), x => x.fecha.slice(0, 4), x => x.total).sort((a, b) => b.k.localeCompare(a.k));
+      // mismas columnas año vs año para otra medida (cantidad de recepciones, monto promedio…)
+      const colsAA = (val, fmt, tit) => { const cs = MES3.map((l, i) => { const mm = String(i + 1).padStart(2, '0'); return { l, mm, a: val(delMes(`${y}-${mm}`)), b: val(delMes(`${ya}-${mm}`)) }; }); const mx = Math.max(1, ...cs.flatMap(c => [c.a, c.b]));
+        return `<div class="cn-cols">${cs.map(c => `<div class="cn-col cn-col2"><b>${c.a ? fmt(c.a) : ''}</b><div class="cn-colbar"><i class="cn-b2" style="height:${c.b / mx * 100}%" title="${c.l} ${ya}: ${fmt(c.b)} ${tit}"></i><i class="cn-a2" style="height:${c.a / mx * 100}%" title="${c.l} ${y}: ${fmt(c.a)} ${tit}"></i></div><span>${c.l}</span></div>`).join('')}</div>`; };
+      const ley = `<div class="cn-ley"><span><i class="cn-ley-a"></i>${y}</span><span><i class="cn-ley-b"></i>${ya}</span></div>`;
+      const antY = delMes(ya);
+      const provA = agrupar(act, x => x.origen, x => x.total), provB = new Map(agrupar(antY, x => x.origen, x => x.total).map(o => [o.k, o.total]));
+      const totY = sum(act, x => x.total), top3 = sum(provA.slice(0, 3), o => o.total);
+      const nuevos = provA.filter(o => !provB.has(o.k));
+      const prodY = new Map(); act.forEach(x => x.lineas.forEach(l => { const o = prodY.get(l.codigo) || { k: l.descripcion || l.codigo, total: 0, n: 0 }; o.total += Number(l.total) || 0; o.n++; prodY.set(l.codigo, o); }));
+      const DS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+      const porDia = DS.map((k, i) => ({ k, total: 0, n: 0, i })); act.forEach(x => { const d = (new Date(x.fecha + 'T12:00:00').getDay() + 6) % 7; porDia[d].total += x.total; porDia[d].n++; });
       el.innerHTML = `<div class="cn-grid">
         <div class="cn-card cn-wide"><h3>Compras por mes · ${y} vs ${ya}</h3>
           <div class="cn-ley"><span><i class="cn-ley-a"></i>${y}</span><span><i class="cn-ley-b"></i>${ya}</span></div>
           <div class="cn-cols">${cols.map(c => `<div class="cn-col cn-col2${c.a ? ' cn-click' : ''}"${c.a ? ` data-ir-mes="${y}-${c.mm}" title="Ver ${c.l} ${y}"` : ''}><b>${millones(c.a)}</b><div class="cn-colbar"><i class="cn-b2" style="height:${c.b / max * 100}%" title="${c.l} ${ya}: ${plata(c.b)}"></i><i class="cn-a2" style="height:${c.a / max * 100}%" title="${c.l} ${y}: ${plata(c.a)}"></i></div><span>${c.l}</span></div>`).join('')}</div>
           <p class="cn-hint">Clic en un mes para ver su detalle.</p></div>
-        <div class="cn-card"><h3>Por proveedor · ${y}</h3>${barras(agrupar(act, x => x.origen, x => x.total).slice(0, 10), true)}<p class="cn-hint">Clic en un proveedor para ver sus recepciones.</p></div>
+        <div class="cn-card cn-wide"><h3>Cantidad de recepciones por mes · ${y} vs ${ya}</h3>${ley}${colsAA(l => l.length, v => nf(v), 'recepciones')}</div>
+        <div class="cn-card"><h3>Por proveedor · ${y}</h3><p class="cn-hint" style="margin:-4px 0 8px">Los 3 principales concentran el <b>${totY ? Math.round(top3 / totY * 100) : 0}%</b> de las compras del año.</p>${barras(provA.slice(0, 10), true)}<p class="cn-hint">Clic en un proveedor para ver sus recepciones.</p></div>
+        <div class="cn-card"><h3>Proveedores · ${y} vs ${ya}</h3><div class="cn-tw"><table class="cn-t cn-t-sm"><thead><tr><th>Proveedor</th><th class="num">${y}</th><th class="num">${ya}</th><th class="num">Var.</th></tr></thead>
+          <tbody>${provA.slice(0, 12).map(o => { const b = provB.get(o.k) || 0; return `<tr class="cn-click" data-prov="${esc(o.k)}"><td title="${esc(o.k)}">${esc(o.k.length > 26 ? o.k.slice(0, 25) + '…' : o.k)}</td><td class="num">${millones(o.total) || plata(o.total)}</td><td class="num">${b ? millones(b) || plata(b) : '—'}</td><td class="num ${!b ? '' : o.total >= b ? 'cn-up' : 'cn-down'}">${b ? var_(o.total, b) : 'nuevo'}</td></tr>`; }).join('')}</tbody></table></div></div>
+        <div class="cn-card"><h3>Productos más comprados · ${y}</h3>${barras([...prodY.values()].sort((a, b) => b.total - a.total).slice(0, 10))}</div>
         <div class="cn-card"><h3>Por bodega · ${y}</h3>${barras(agrupar(act, x => x.bodega, x => x.total))}<h3 style="margin-top:18px">Total por año</h3>${barras(porAnio)}</div>
+        <div class="cn-card cn-wide"><h3>Monto promedio por recepción · ${y} vs ${ya}</h3>${ley}${colsAA(l => l.length ? sum(l, x => x.total) / l.length : 0, v => millones(v) || plata(v), '')}</div>
+        <div class="cn-card"><h3>Recepciones por día de la semana · ${y}</h3>${barras(porDia.filter(d => d.n).sort((a, b) => a.i - b.i))}</div>
+        <div class="cn-card"><h3>Proveedores nuevos en ${y} <span class="cn-hint">(sin compras en ${ya})</span></h3>${nuevos.length ? barras(nuevos.slice(0, 10), true) : '<p class="cn-hint">Ninguno.</p>'}</div>
       </div>`;
     } else if (st.tab === 'resumen') {
       // evolución mensual (todos los meses cargados)
@@ -154,6 +172,8 @@ const ComprasNacionalesSection = (() => {
       el.innerHTML = `<div class="cn-grid">
         <div class="cn-card"><h3>Por proveedor</h3>${barras(agrupar(act, x => x.origen, x => x.total).slice(0, 10), true)}<p class="cn-hint">Clic en un proveedor para ver sus recepciones.</p></div>
         <div class="cn-card"><h3>Por bodega</h3>${barras(agrupar(act, x => x.bodega, x => x.total))}</div>
+        <div class="cn-card"><h3>Productos más comprados</h3>${(() => { const g = new Map(); act.forEach(x => x.lineas.forEach(l => { const o = g.get(l.codigo) || { k: l.descripcion || l.codigo, total: 0, n: 0 }; o.total += Number(l.total) || 0; o.n++; g.set(l.codigo, o); })); return barras([...g.values()].sort((a, b) => b.total - a.total).slice(0, 10)); })()}</div>
+        <div class="cn-card"><h3>Recepciones por día</h3>${(() => { const g = new Map(); act.forEach(x => { const o = g.get(x.fecha) || { k: fCorta(x.fecha), f: x.fecha, total: 0, n: 0 }; o.total += x.total; o.n++; g.set(x.fecha, o); }); return barras([...g.values()].sort((a, b) => a.f.localeCompare(b.f))); })()}</div>
         <div class="cn-card cn-wide"><h3>Compras por mes</h3><div class="cn-cols">${porMes.map(m => `<div class="cn-col${m.k === st.mes ? ' on' : ''}"><b>${m.total ? '$' + (m.total / 1e6).toFixed(1).replace('.', ',') + ' M' : ''}</b><div class="cn-colbar"><i style="height:${m.total / max * 100}%"></i></div><span>${mesLbl(m.k).slice(0, 3)} ${m.k.slice(2, 4)}</span></div>`).join('')}</div></div>
       </div>`;
     } else if (st.tab === 'recepciones') {
@@ -217,7 +237,7 @@ const ComprasNacionalesSection = (() => {
       .cn-seg{margin-bottom:0}.cn-seg button{padding:6px 12px;font-size:13px}
       .cn-col2 .cn-colbar{gap:3px;width:80%}.cn-col2 .cn-colbar i{flex:1;width:auto}.cn-col2 .cn-colbar i.cn-a2{background:#1565c0}
       .cn-ley{display:flex;gap:14px;font-size:12px;color:#5b6b7a;margin:-4px 0 6px}.cn-ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-      .cn-ley-a{background:#1565c0}.cn-ley-b{background:#cbd5e1}.cn-col span{font-size:11.5px;color:#5b6b7a;text-transform:capitalize}
+      .cn-t-sm{font-size:12.5px}.cn-t-sm td,.cn-t-sm th{padding:5px 6px}.cn-ley-a{background:#1565c0}.cn-ley-b{background:#cbd5e1}.cn-col span{font-size:11.5px;color:#5b6b7a;text-transform:capitalize}
       .cn-rec{margin-bottom:8px;padding:0}.cn-rec summary{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;list-style:none}
       .cn-rec summary::-webkit-details-marker{display:none}.cn-rec[open] summary{border-bottom:1px solid #eef0f3}
       .cn-rec summary small{display:block;color:#5b6b7a;font-size:12px;margin-top:2px}.cn-r{text-align:right;flex-shrink:0}

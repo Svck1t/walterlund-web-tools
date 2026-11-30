@@ -89,7 +89,9 @@ const ProduccionKaoSection = (() => {
   async function cargar(intento = 1) {
     errorCarga = '';
     try {
-      const r = await fetch(API_URL, { cache: 'no-store' });
+      // si la planilla no responde en 30 s, se avisa en vez de quedar pegado en "Cargando…"
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+      const r = await fetch(API_URL, { cache: 'no-store', signal: ctl.signal }).catch(e => { throw new Error(e.name === 'AbortError' ? 'La planilla de Kao no respondió en 30 s, intenta recargar' : e.message); }).finally(() => clearTimeout(t));
       const d = await r.json().catch(() => ({ ok: false, sinConfigurar: r.status === 404, error: 'Respuesta no válida (' + r.status + ')' }));
       if (d.sinConfigurar || r.status === 404) throw Object.assign(new Error(d.error || 'API sin configurar'), { local: true });
       if (!d.ok) throw new Error(d.error || 'Error al leer la base');

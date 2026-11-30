@@ -10,7 +10,6 @@
 const TrasladosSection = (() => {
   const API_URL = '/api/traslados';
   const HIST_DIR = 'data/traslados-hist/';
-  const LOTE = 250;          // guías por envío al guardar
   const PAGINA = 150;        // filas visibles en el listado antes de "Mostrar más"
 
   const BODEGAS = {
@@ -55,7 +54,6 @@ const TrasladosSection = (() => {
   let busqueda = '';
   let visibles = PAGINA;
   let abierta = null;        // clave de la guía con detalle abierto
-  let pendiente = null;      // resultado del parseo esperando confirmación
   let charts = [];
   let errorCarga = '';
 
@@ -126,74 +124,6 @@ const TrasladosSection = (() => {
   }
 
   // =====================================================
-  // PARSER del "Informe de Guías de Salida" (Crystal Reports -> .xls)
-  // Se ubica por contenido, no por columna fija, para tolerar cambios menores.
-  // =====================================================
-  function parsearInforme(filas) {
-    const txt = c => String(c ?? '').trim();
-    const esFecha = s => /^\d{2}\/\d{2}\/\d{4}$/.test(s);
-    const esNum = c => typeof c === 'number' || (/^-?\d+([.,]\d+)?$/.test(txt(c)) && txt(c) !== '');
-    const aNum = c => typeof c === 'number' ? c : Number(txt(c).replace(',', '.'));
-
-    if (!filas.some(f => f.some(c => /INFORME DE GU[IÍ]AS DE SALIDA/i.test(txt(c))))) {
-      throw new Error('El archivo no parece ser el "Informe de Guías de Salida" de Softland');
-    }
-
-    const salida = [];
-    const indice = new Map();
-    let concepto = '', bodRaw = '', bodCod = '', actual = null;
-    let ignoradas = 0, periodo = { desde: '', hasta: '' };
-
-    filas.forEach(f => {
-      const celdas = f.map(txt);
-      const llenas = celdas.map((c, i) => [i, c]).filter(([, c]) => c !== '');
-      if (!llenas.length) return;
-      const linea = llenas.map(([, c]) => c).join(' ');
-
-      let m;
-      if ((m = linea.match(/Desde\s*:\s*(\d{2}\/\d{2}\/\d{4})/))) periodo.desde = m[1];
-      if ((m = linea.match(/Hasta\s*:\s*(\d{2}\/\d{2}\/\d{4})/))) periodo.hasta = m[1];
-      if ((m = linea.match(/Concepto de despacho\s*:\s*(.+)$/i))) { concepto = m[1].trim(); actual = null; return; }
-      if ((m = linea.match(/^Bodega\s*:\s*(\d+)\s*(.*)$/i))) { bodCod = pad(Number(m[1])); bodRaw = m[2].trim(); actual = null; return; }
-      if (/Totales\s*:/.test(linea)) return;
-
-      const c0 = celdas[0];
-      // Cabecera de guía: fecha en la primera columna
-      if (esFecha(c0)) {
-        const resto = llenas.filter(([i]) => i > 0).map(([, c]) => c);
-        const folio = resto[0] || '';
-        const estado = resto.find(c => /^(Vigente|Nula|Anulada)/i.test(c)) || '';
-        const destinoRaw = resto[resto.length - 1] || '';
-        if (!/transferencia/i.test(concepto)) { ignoradas++; actual = null; return; }
-        const [d, mo, y] = c0.split('/');
-        const k = `${bodCod}|${folio}`;
-        if (indice.has(k)) { actual = indice.get(k); return; } // misma guía repetida por salto de página
-        actual = {
-          k, fecha: `${y}-${mo}-${d}`, folio, oc: bodCod, origen: nombreOrigen(bodCod, bodRaw),
-          destino: nombreDestino(destinoRaw), destinoRaw, estado, tipo: '', lineas: []
-        };
-        indice.set(k, actual);
-        salida.push(actual);
-        return;
-      }
-
-      // Línea de producto: tiene "ELECTRONICO"/"MANUAL" como tipo de emisión
-      const iTipo = celdas.findIndex(c => /^(ELECTRONICO|ELECTRÓNICO|MANUAL)$/i.test(c));
-      if (actual && c0 && iTipo > 0) {
-        const desc = llenas.find(([i]) => i > 0 && i < iTipo);
-        const despues = llenas.filter(([i]) => i > iTipo);
-        const um = (despues.find(([, c]) => !esNum(c)) || [, ''])[1];
-        const nums = f.filter((c, i) => i > iTipo && txt(c) !== '' && esNum(c)).map(aNum);
-        actual.tipo = actual.tipo || celdas[iTipo].toUpperCase().replace('Ó', 'O');
-        actual.lineas.push([c0, desc ? desc[1] : '', um, nums[0] || 0, nums[1] || 0, nums.length > 2 ? nums[nums.length - 1] : (nums[0] || 0) * (nums[1] || 0)]);
-      }
-    });
-
-    salida.forEach(g => { g.valor = g.lineas.reduce((s, l) => s + l[5], 0); });
-    return { guias: salida, ignoradas, periodo };
-  }
-
-  // =====================================================
   // INIT / DATOS
   // =====================================================
   function render(container) {
@@ -204,14 +134,12 @@ const TrasladosSection = (() => {
         <div class="tr-head">
           <div>
             <h1>🚚 Control de Traslados</h1>
-            <p>Guías de traslado entre bodegas desde Softland (Informe de Guías de Salida)</p>
+            <p>Guías de traslado entre bodegas, directo desde Softland (se actualiza solo)</p>
           </div>
           <div class="tr-head-btns">
             <button class="tr-btn tr-btn-sec" id="tr-recargar">🔄 Actualizar</button>
-            <label class="tr-btn">📤 Cargar reporte Softland<input type="file" id="tr-file" accept=".xls,.xlsx" hidden></label>
           </div>
         </div>
-        <div id="tr-preview"></div>
         <p class="tr-meta" id="tr-meta">Cargando…</p>
         <div class="tr-filtros">
           <label>Año <select id="tr-anio"></select></label>
@@ -224,7 +152,6 @@ const TrasladosSection = (() => {
         <div id="tr-body"></div>
       </div>`;
 
-    root.querySelector('#tr-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) leerArchivo(f); });
     root.querySelector('#tr-recargar').addEventListener('click', () => cargar());
     root.querySelector('#tr-anio').addEventListener('change', e => { visibles = PAGINA; cambiarAnio(e.target.value); });
     root.querySelector('#tr-origen').addEventListener('change', e => { filtroOrigen = e.target.value; visibles = PAGINA; dibujar(); });
@@ -327,88 +254,10 @@ const TrasladosSection = (() => {
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
   });
 
-  // =====================================================
-  // CARGA DEL REPORTE (vista previa -> confirmar -> guardar)
-  // =====================================================
-  async function leerArchivo(file) {
-    const prev = root.querySelector('#tr-preview');
-    prev.innerHTML = `<div class="tr-card tr-prev">Leyendo <b>${esc(file.name)}</b>…</div>`;
-    try {
-      await Libs.xlsx();
-      if (!window.XLSX) throw new Error('No está cargada la librería para leer Excel');
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
-      const res = parsearInforme(filas);
-      if (!res.guias.length) throw new Error('No se encontraron guías de traslado en el archivo');
-      const nuevas = res.guias.filter(g => !claves.has(g.k));
-      pendiente = { archivo: file.name, ...res, nuevas };
-      mostrarPreview();
-    } catch (err) {
-      console.error(err);
-      pendiente = null;
-      prev.innerHTML = `<div class="tr-card tr-prev tr-prev-err">⚠️ ${esc(err.message)}</div>`;
-    }
-  }
-
-  function mostrarPreview() {
-    const p = pendiente, prev = root.querySelector('#tr-preview');
-    const fechas = p.guias.map(g => g.fecha).sort();
-    const porOrigen = {};
-    p.guias.forEach(g => { porOrigen[g.origen] = (porOrigen[g.origen] || 0) + 1; });
-    const nLineas = p.nuevas.reduce((s, g) => s + g.lineas.length, 0);
-    const ej = p.nuevas[0] || p.guias[0];
-    prev.innerHTML = `<div class="tr-card tr-prev">
-      <h3>Vista previa — ${esc(p.archivo)}</h3>
-      <div class="tr-prev-grid">
-        <div><span>Período del reporte</span><b>${esc(p.periodo.desde || fCorta(fechas[0]))} → ${esc(p.periodo.hasta || fCorta(fechas[fechas.length - 1]))}</b></div>
-        <div><span>Guías en el archivo</span><b>${nf(p.guias.length)}</b></div>
-        <div><span>Nuevas a guardar</span><b class="tr-ok">${nf(p.nuevas.length)}</b></div>
-        <div><span>Ya cargadas (se omiten)</span><b>${nf(p.guias.length - p.nuevas.length)}</b></div>
-      </div>
-      <p class="tr-sub">Por bodega de origen: ${ordenar(Object.keys(porOrigen)).map(o => `${esc(o)} ${nf(porOrigen[o])}`).join(' · ')}
-        · ${nf(nLineas)} líneas nuevas${p.ignoradas ? ` · ${nf(p.ignoradas)} guías de otros conceptos ignoradas` : ''}</p>
-      ${ej ? `<p class="tr-sub">Ejemplo: guía <b>${esc(ej.folio)}</b> del ${fCorta(ej.fecha)}, ${esc(ej.origen)} → ${esc(ej.destino)}, ${ej.lineas.length} línea(s), ${millones(ej.valor)}${ej.lineas[0] ? ` — 1ª línea: ${esc(ej.lineas[0][0])} ${esc(corto(ej.lineas[0][1], 40))} · ${nf(ej.lineas[0][3])} ${esc(ej.lineas[0][2])}` : ''}</p>` : ''}
-      <div class="tr-prev-btns">
-        <button class="tr-btn" data-act="confirmar" ${p.nuevas.length ? '' : 'disabled'}>Guardar ${nf(p.nuevas.length)} guías</button>
-        <button class="tr-btn tr-btn-sec" data-act="cancelar">Cancelar</button>
-      </div>
-      <p class="tr-sub" id="tr-progreso"></p>
-    </div>`;
-  }
-
-  async function guardar() {
-    const p = pendiente; if (!p) return;
-    const btns = root.querySelectorAll('.tr-prev-btns button');
-    btns.forEach(b => b.disabled = true);
-    const prog = root.querySelector('#tr-progreso');
-    let guardadas = 0;
-    try {
-      for (let i = 0; i < p.nuevas.length; i += LOTE) {
-        const lote = p.nuevas.slice(i, i + LOTE).map(({ valor, ...g }) => g);
-        prog.textContent = `Guardando ${nf(Math.min(i + LOTE, p.nuevas.length))} de ${nf(p.nuevas.length)}…`;
-        const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'upsert', guias: lote }) });
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Error al guardar');
-        guardadas += d.nuevas;
-      }
-      pendiente = null;
-      anio = null; // volver al año más reciente después de cargar
-      root.querySelector('#tr-preview').innerHTML = `<div class="tr-card tr-prev tr-prev-ok">✅ ${nf(guardadas)} guías guardadas.</div>`;
-      await cargar();
-    } catch (err) {
-      console.error(err);
-      prog.innerHTML = `<span class="tr-err">⚠️ ${esc(err.message)}. Se guardaron ${nf(guardadas)} antes del error; puedes volver a subir el archivo y solo se agregarán las que falten.</span>`;
-      btns.forEach(b => b.disabled = false);
-    }
-  }
-
   function onClick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
       const a = act.dataset.act;
-      if (a === 'confirmar') guardar();
-      if (a === 'cancelar') { pendiente = null; root.querySelector('#tr-preview').innerHTML = ''; }
       if (a === 'mas') { visibles += PAGINA; renderListado(false); }
       if (a === 'doc') verDoc(act.dataset.g, act.dataset.t);
       return;
@@ -430,7 +279,7 @@ const TrasladosSection = (() => {
     charts.forEach(c => c.destroy()); charts = [];
     const body = root.querySelector('#tr-body');
     if (!guias.length) {
-      body.innerHTML = `<div class="tr-card tr-vacio">Todavía no hay guías. Usa <b>📤 Cargar reporte Softland</b> y sube el GS.xls.</div>`;
+      body.innerHTML = `<div class="tr-card tr-vacio">Todavía no hay guías. Se cargan solas desde Softland.</div>`;
       return;
     }
     if (tab === 'dashboard') renderDashboard(body);
@@ -714,15 +563,7 @@ const TrasladosSection = (() => {
       .tr-mt{margin-top:16px}
       .tr-vacio{color:#6b7280;text-align:center;padding:30px}
       .tr-note{background:#eff6ff;color:#1e40af;border-radius:8px;padding:10px 12px;font-size:13px;margin:0 0 14px}
-      .tr-prev{margin-bottom:14px;border-left:4px solid #667eea}
-      .tr-prev-err{border-left-color:#dc2626;color:#991b1b}
-      .tr-prev-ok{border-left-color:#16a34a;color:#166534}
-      .tr-prev-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
-      .tr-prev-grid div{background:#f5f7fa;border-radius:8px;padding:10px 12px}
-      .tr-prev-grid span{display:block;font-size:12px;color:#6b7280}
-      .tr-prev-grid b{display:block;font-size:18px;margin-top:2px}
       .tr-ok{color:#15803d}
-      .tr-prev-btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
       .tr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;background:#f5f7fa;padding:12px;border-radius:10px}
       .tr-kpi{background:#fff;border-left:4px solid #667eea;border-radius:8px;padding:14px}
       .tr-kpi span{display:block;font-size:12px;color:#6b7280}
@@ -772,7 +613,7 @@ const TrasladosSection = (() => {
       .tr-visor-body{flex:1;background:#f3f4f6;padding:10px}
       .tr-visor-body iframe{width:100%;height:100%;border:0;border-radius:8px;background:#f3f4f6}
       @media (max-width:560px){.tr-visor{width:100vw;max-width:100vw;height:100%;max-height:100vh;border-radius:0}.tr-visor-head h2{flex-basis:100%}}
-      @media (max-width:900px){.tr-grid2{grid-template-columns:1fr}.tr-head{flex-direction:column}.tr-prev-grid{grid-template-columns:1fr 1fr}}
+      @media (max-width:900px){.tr-grid2{grid-template-columns:1fr}.tr-head{flex-direction:column}}
       @media (max-width:700px){
         .tr{padding:0}
         .tr-head h1{font-size:19px}
@@ -811,11 +652,10 @@ const TrasladosSection = (() => {
         .tr-lin td:nth-child(4){grid-area:um;color:#6b7280}
         .tr-lin td:nth-child(5){grid-area:tot;font-weight:600}
         .tr-det td{padding:0 4px!important}
-        .tr-prev-grid b{font-size:16px}
-      }
+        }
     `;
     document.head.appendChild(s);
   }
 
-  return { render, _parsearInforme: parsearInforme };
+  return { render };
 })();

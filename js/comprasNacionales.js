@@ -7,7 +7,7 @@
 const ComprasNacionalesSection = (() => {
   const API = '/api/despachos';
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  let docs = [], informes = [], cargado = false, error = '', root = null;
+  let docs = [], informes = [], cargado = false, error = '', root = null, sfDocs = 0;
   const st = { vista: 'anio', anio: '', mes: '', tab: 'resumen', q: '', bodega: '' };
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,13 +24,18 @@ const ComprasNacionalesSection = (() => {
   async function cargar() {
     error = '';
     try {
-      const r = await fetch(`${API}?m=inf&tipo=compras&todos=1`, { cache: 'no-store' });
-      const d = await r.json();
-      if (!d.ok) throw new Error(d.error || 'Respuesta inválida');
-      informes = d.informes || [];
-      // une todos los informes: una guía de recepción (folio) aparece una sola vez, la del informe más nuevo
+      // Directo de Softland (guías de recepción E-02, cada 10 min) + informes cargados antes a mano (historial anterior)
+      const [rs, ri] = await Promise.all([
+        fetch('/api/guia?recepciones=02', { cache: 'no-store' }).then(r => r.json()),
+        fetch(`${API}?m=inf&tipo=compras&todos=1`, { cache: 'no-store' }).then(r => r.json()).catch(() => ({ ok: false }))
+      ]);
+      if (!rs.ok) throw new Error(rs.error || 'Respuesta inválida de Softland');
+      informes = ri.ok ? ri.informes || [] : [];
       const porFolio = new Map();
       informes.slice().sort((a, b) => (a.cargado || 0) - (b.cargado || 0)).forEach(inf => (inf.docs || []).forEach(x => porFolio.set(x.folio + '|' + x.bodega, x)));
+      // lo de Softland manda (y las guías nulas se quitan)
+      (rs.docs || []).forEach(x => { const k = x.folio + '|' + x.bodega; if (x.estado === 'Nula') porFolio.delete(k); else porFolio.set(k, x); });
+      sfDocs = (rs.docs || []).length;
       docs = [...porFolio.values()].sort((a, b) => b.fecha.localeCompare(a.fecha));
       const meses = [...new Set(docs.map(x => x.fecha.slice(0, 7)))].sort().reverse();
       if (!meses.includes(st.mes)) st.mes = meses[0] || '';
@@ -41,38 +46,16 @@ const ComprasNacionalesSection = (() => {
     dibujar();
   }
 
-  async function subir(file) {
-    try {
-      await Libs.xlsx();
-      if (typeof XLSX === 'undefined' || typeof SoftlandRecepciones === 'undefined') throw new Error('No se cargó el lector de Excel');
-      const res = SoftlandRecepciones.parse(XLSX.read(await file.arrayBuffer(), { type: 'array' }), XLSX);
-      const compras = res.docs.filter(x => !/devoluci/i.test(x.concepto));
-      if (!compras.length) throw new Error('El informe no trae recepciones de compras (solo devoluciones)');
-      let quien = '';
-      try { quien = localStorage.getItem('wl_nc_quien') || localStorage.getItem('wl_rc_quien') || ''; } catch (e) {}
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'inf_guardar', tipo: 'compras', quien, informe: { periodo: res.periodo, docs: compras, archivo: file.name, cargado: Date.now() } }) });
-      const d = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
-      if (!d.ok) throw new Error(d.error || 'No se pudo guardar');
-      toast(`Informe cargado: ${compras.length} recepciones del ${fCorta(res.periodo.desde)} al ${fCorta(res.periodo.hasta)}`);
-      st.mes = (res.periodo.hasta || compras[0].fecha).slice(0, 7);
-      st.anio = st.mes.slice(0, 4);
-      await cargar();
-    } catch (e) { toast('No se pudo cargar el informe: ' + e.message, true); }
-  }
-
   // ============ SECCIÓN ============
   function render(container) {
     root = container;
     injectStyles();
     root.innerHTML = `<div class="cn">
       <div class="section-header cn-head">
-        <div><h1>Compras nacionales</h1><p>Mercadería recibida con factura, según los informes de Softland. No se digita nada: se carga el informe del mes.</p></div>
-        <div class="cn-acts"><label class="cn-b cn-pri">📥 Cargar informe Softland<input type="file" accept=".xls,.xlsx" id="cn-file" hidden></label></div>
+        <div><h1>Compras nacionales</h1><p>Mercadería recibida con factura, directo desde Softland (se actualiza sola).</p></div>
       </div>
       <div id="cn-body"><p class="cn-empty">Cargando…</p></div>
     </div>`;
-    root.querySelector('#cn-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) subir(f); });
     root.querySelector('#cn-body').addEventListener('click', e => {
       const t = e.target.closest('[data-tab]'); if (t) { st.tab = t.dataset.tab; dibujar(); return; }
       const v = e.target.closest('[data-vista]'); if (v) { st.vista = v.dataset.vista; if (st.vista === 'mes' && !st.mes.startsWith(st.anio)) st.mes = mesesDe(st.anio)[0] || st.mes; dibujar(); return; }
@@ -110,9 +93,9 @@ const ComprasNacionalesSection = (() => {
 
   function dibujar() {
     const body = root && root.querySelector('#cn-body'); if (!body) return;
-    if (error) { body.innerHTML = `<p class="cn-err">No se pudieron cargar los informes: ${esc(error)}</p>`; return; }
+    if (error) { body.innerHTML = `<p class="cn-err">No se pudieron cargar las compras: ${esc(error)}</p>`; return; }
     if (!cargado) return;
-    if (!docs.length) { body.innerHTML = `<div class="cn-card cn-empty"><b>Aún no hay informes cargados.</b><br>Exporta de Softland el <i>Informe de Guías de Recepción</i> con concepto <i>Compra con Factura</i> y cárgalo con el botón de arriba. Cada mes que cargues se suma al historial.</div>`; return; }
+    if (!docs.length) { body.innerHTML = `<div class="cn-card cn-empty"><b>Aún no llegan compras desde Softland.</b><br>Se cargan solas cada 10 minutos (guías de recepción con concepto <i>Compra con Factura</i>).</div>`; return; }
     const meses = [...new Set(docs.map(x => x.fecha.slice(0, 7)))].sort().reverse();
     const bodegas = [...new Set(docs.map(x => x.bodega))].sort();
     const anios = [...new Set(docs.map(x => x.fecha.slice(0, 4)))].sort().reverse();
@@ -125,7 +108,6 @@ const ComprasNacionalesSection = (() => {
     } else { ant = delMes(mesAnt(st.mes)); cmp = `vs ${mesLbl(mesAnt(st.mes)).split(' ')[0]}`; }
     const tot = sum(act, x => x.total), totAnt = sum(ant, x => x.total);
     const mismoMesAA = !esAnio ? sum(delMes(`${Number(st.mes.slice(0, 4)) - 1}${st.mes.slice(4)}`), x => x.total) : 0;
-    const ult = informes.slice().sort((a, b) => (b.cargado || 0) - (a.cargado || 0))[0];
     body.innerHTML = `
       <div class="cn-bar-top">
         <div class="cn-tabs cn-seg">${[['anio', 'Por año'], ['mes', 'Por mes']].map(([k, l]) => `<button data-vista="${k}" class="${st.vista === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -133,7 +115,7 @@ const ComprasNacionalesSection = (() => {
           ? `<select class="cn-in" id="cn-anio">${anios.map(a => `<option${a === st.anio ? ' selected' : ''}>${a}</option>`).join('')}</select>`
           : `<select class="cn-in cn-sel" id="cn-mes">${meses.map(m => `<option value="${m}"${m === st.mes ? ' selected' : ''}>${mesLbl(m)}</option>`).join('')}</select>`}
         <select class="cn-in" id="cn-bod"><option value="">Todas las bodegas</option>${bodegas.map(b => `<option${b === st.bodega ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>
-        <span class="cn-meta">${informes.length} ${informes.length === 1 ? 'informe cargado' : 'informes cargados'}${ult ? ` · último ${new Date(ult.cargado).toLocaleDateString('es-CL')}${ult.cargadoPor ? ' por ' + esc(ult.cargadoPor) : ''}` : ''}</span>
+        <span class="cn-meta">🔗 Directo desde Softland (${nf(sfDocs)} recepciones)${informes.length ? ` · más ${informes.length} ${informes.length === 1 ? 'informe cargado' : 'informes cargados'} antes a mano` : ''}</span>
       </div>
       <div class="cn-kpis">
         <div class="cn-kpi"><span>Compras ${esAnio ? 'del año' : 'del mes'} (neto)</span><strong>${plata(tot)}</strong>${totAnt ? `<small class="${tot >= totAnt ? 'cn-up' : 'cn-down'}">${var_(tot, totAnt)} ${cmp}</small>` : (esAnio ? '<small>Sin datos del año anterior</small>' : '')}${mismoMesAA ? `<small class="${tot >= mismoMesAA ? 'cn-up' : 'cn-down'}">${var_(tot, mismoMesAA)} vs ${mesLbl(st.mes).split(' ')[0]} ${Number(st.mes.slice(0, 4)) - 1}</small>` : ''}</div>

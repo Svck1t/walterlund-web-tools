@@ -174,43 +174,34 @@ const ProduccionKaoSection = (() => {
   // =====================================================
   // PARSER del "Informe de Guías de Recepción" (Softland → .xls)
   // =====================================================
-  function parsearInforme(filas) {
-    const txt = c => String(c ?? '').trim();
-    if (!filas.some(f => f.some(c => /GU[IÍ]AS DE RECEPCI[OÓ]N/i.test(txt(c))))) throw new Error('El archivo no parece ser el "Informe de Guías de Recepción" de Softland');
-    const out = []; let concepto = '', fecha = '', folio = '';
-    filas.forEach(f => {
-      const c1 = txt(f[1]);
-      if (/^Concepto/i.test(c1)) { concepto = c1.split(':').slice(1).join(':').trim(); return; }
-      if (/^Bodega/i.test(c1)) return;
-      if (/^\d{2}\/\d{2}\/\d{4}$/.test(c1)) { const [d, m, y] = c1.split('/'); fecha = `${y}-${m}-${d}`; folio = txt(f[2]); return; }
-      if (!c1 || !fecha) return;
-      const resto = f.slice(2);
-      const desc = txt(resto.find(c => typeof c === 'string' && txt(c) && !/^(KG|UN|BID|LT|MT)$/i.test(txt(c))));
-      const nums = resto.map((c, i) => [i, c]).filter(([, c]) => c !== '' && c !== null && !isNaN(typeof c === 'number' ? c : Number(txt(c).replace(/,/g, ''))));
-      if (!desc || nums.length < 3) return;
-      const v = nums.slice(-3).map(([, c]) => typeof c === 'number' ? c : Number(txt(c).replace(/,/g, '')));
-      out.push({ fecha, folio, concepto, codigo: c1.replace(/\.0$/, ''), descripcion: desc, kg: v[0], pu: v[1], total: Math.round(v[2] * 100) / 100 });
-    });
-    return out;
-  }
-
-  async function leerArchivo(file) {
-    aviso('Leyendo ' + esc(file.name) + '…');
+  // Producciones directo de Softland: guías de recepción E-10 (Producto Terminado de Producción a Bodega),
+  // solo códigos que tienen fórmula. Se agregan solas al abrir la sección (antes se cargaba el informe a mano).
+  let autoHecho = false;
+  async function sincronizarSoftland() {
+    if (autoHecho || modo !== 'api') return;
+    autoHecho = true;
     try {
-      await Libs.xlsx();
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
-      const lineas = parsearInforme(filas).filter(l => /PRODUCCI[OÓ]N/i.test(l.concepto) || !l.concepto);
+      const r = await fetch('/api/guia?recepciones=10', { cache: 'no-store' });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Respuesta inválida');
+      const lineas = [];
+      (d.docs || []).filter(x => x.estado !== 'Nula').forEach(x => (x.lineas || []).forEach(l => lineas.push({
+        fecha: x.fecha, folio: String(x.folio), codigo: String(l.codigo), descripcion: l.descripcion, kg: Number(l.cantidad) || 0, pu: Number(l.precio) || 0, total: Math.round((Number(l.total) || 0) * 100) / 100 })));
       const codigos = new Set(D.colores.map(c => c.codigo).filter(Boolean));
       const ya = new Set(D.producciones.map(p => [p.folio, p.codigo, num(p.kg)].join('|')));
-      const kao = lineas.filter(l => codigos.has(l.codigo));
-      const nuevas = kao.filter(l => !ya.has([l.folio, l.codigo, num(l.kg)].join('|'))).map(l => ({ ...l, cliente: '', origen: 'informe', obs: '' }));
-      const revisar = lineas.filter(l => !codigos.has(l.codigo) && /KAO|CHIMIGRAF|^ZZ$/i.test(norm(l.descripcion)) && !/HC MT|BARNIZ|RESINA|ADITIVO|ANTIESPUM|MICROCAR/.test(norm(l.descripcion)));
-      pendiente = { archivo: file.name, total: lineas.length, kao: kao.length, nuevas, repetidas: kao.length - nuevas.length, ignoradas: lineas.length - kao.length, revisar };
-      aviso('');
-      tab = 'producciones'; dibujar();
-    } catch (err) { console.error(err); aviso('⚠️ ' + esc(err.message), 'err'); }
+      const nuevas = lineas.filter(l => codigos.has(l.codigo) && !ya.has([l.folio, l.codigo, num(l.kg)].join('|')))
+        .map(l => ({ ...l, cliente: '', origen: 'softland', obs: '' }));
+      if (!nuevas.length) return;
+      aviso('Agregando ' + nf(nuevas.length) + ' producciones nuevas desde Softland…');
+      let n = 0;
+      for (let i = 0; i < nuevas.length; i += 300) {
+        const res = await api('importarProducciones', { items: nuevas.slice(i, i + 300) });
+        n += res.nuevas ?? Math.min(300, nuevas.length - i);
+      }
+      await cargar();
+      anio = anios()[0] || anio;
+      dibujar(); aviso(`✅ ${nf(n)} producciones nuevas desde Softland.`, 'ok');
+    } catch (err) { console.error('Kao ← Softland:', err); aviso('⚠️ No se pudieron traer las producciones de Softland: ' + esc(err.message), 'err'); }
   }
 
   async function confirmarImport() {
@@ -353,7 +344,6 @@ const ProduccionKaoSection = (() => {
       <div class="pk-head">
         <div><h1>Producción · Kao Chimigraf</h1><p id="pk-meta">Cargando…</p></div>
         <div class="pk-head-btns">
-          <label class="pk-btn pk-btn-sec">📤 Cargar informe Softland<input type="file" id="pk-file" accept=".xls,.xlsx" hidden></label>
           <label class="pk-btn pk-btn-sec" title="CSV exportado desde Outlook con los correos INGRESAR Y FACTURAR">✉️ Clientes desde correos<input type="file" id="pk-mail" accept=".csv" hidden></label>
 
         </div>
@@ -369,6 +359,7 @@ const ProduccionKaoSection = (() => {
     root.addEventListener('input', onInput);
     await cargar();
     dibujar();
+    sincronizarSoftland();
   }
 
   function dibujar() {
@@ -414,7 +405,7 @@ const ProduccionKaoSection = (() => {
   }
 
   function resumen() {
-    if (!D.producciones.length) return `<div class="pk-card pk-vacio">Aún no hay producciones. Usa <b>📤 Cargar informe Softland</b>.</div>`;
+    if (!D.producciones.length) return `<div class="pk-card pk-vacio">Aún no hay producciones. Se agregan solas desde Softland al abrir esta sección.</div>`;
     if (vistaRes === 'mes') return resumenMes();
     const ps = prodsFiltradas();
     const kg = ps.reduce((a, p) => a + num(p.kg), 0), tot = ps.reduce((a, p) => a + num(p.total), 0);
@@ -1200,7 +1191,6 @@ const ProduccionKaoSection = (() => {
 
   async function onChange(e) {
     const el = e.target;
-    if (el.id === 'pk-file' && el.files[0]) { leerArchivo(el.files[0]); el.value = ''; return; }
     if (el.id === 'pk-mail' && el.files[0]) { leerCorreos(el.files[0]); el.value = ''; return; }
     if (el.dataset.f === 'anio') { anio = el.value; visibles = PAGINA; dibujar(); return; }
     if (el.dataset.f === 'mesres') { mesRes = el.value; dibujar(); return; }
@@ -1461,5 +1451,5 @@ const ProduccionKaoSection = (() => {
     document.head.appendChild(s);
   }
 
-  return { render, _parsearInforme: parsearInforme, _calcular: calcular };
+  return { render, _calcular: calcular };
 })();

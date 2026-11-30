@@ -59,6 +59,9 @@
   document.getElementById('titulo').textContent = nombre;
   document.title = nombre;
   window.guiaArchivo = nombre.replace(/[()]/g, '').replace(/\s+/g, '_') + '.pdf';
+  // Una guía recién hecha en Softland tarda ~1 min en llegar: si no está, se reintenta sola (cada 15 s, hasta 3 min)
+  const recien = /^(S|ET)\d+$/.test(clave);
+  for (let intento = 1; ; intento++) {
   try {
     if (!clave) throw new Error('Falta indicar la guía');
     const [tpls, resp] = await Promise.all([
@@ -69,7 +72,12 @@
       if (/^E[FB]/.test(clave) && /no encontrada/i.test(resp.error || ''))
         throw new Error('Softland no registra una guía de entrada por devolución para esta ' + (clave[1] === 'B' ? 'boleta' : 'factura') +
           '. Puede que la NC aún no se haya hecho en el sistema, que no haya tenido devolución de mercadería o que se haya emitido con otra referencia.');
-      throw new Error(resp.error || 'No se pudo leer la guía');
+      if (recien && /no encontrada/i.test(resp.error || '') && intento <= 12) {
+        avisar(`⏳ La guía aún se está trayendo desde Softland (las guías nuevas tardan alrededor de 1 minuto). Se mostrará sola apenas llegue… (intento ${intento})`);
+        await new Promise(r => setTimeout(r, 15000));
+        continue;
+      }
+      throw new Error(/no encontrada/i.test(resp.error || '') && recien ? 'La guía todavía no llega desde Softland. Si la acabas de hacer, espera un par de minutos y vuelve a abrirla.' : resp.error || 'No se pudo leer la guía');
     }
     const g = resp.guia;
     if (g.plantilla === 'devolucion' && !g.totalLetras) g.totalLetras = NumLetras.letras(g.netoNum);
@@ -91,6 +99,8 @@
     window.addEventListener('afterprint', ajustar);
   } catch (e) {
     avisar('⚠️ ' + e.message);
+  }
+  break;
   }
 })();
 // Descarga la guía como PDF (sin pasar por el diálogo de impresión)

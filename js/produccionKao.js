@@ -419,11 +419,20 @@ const ProduccionKaoSection = (() => {
         <div class="pk-kpi"><span>Valor ingresado</span><strong>${clp(tot)}</strong><small>${kg ? clp(tot / kg) + ' por kg' : ''}</small></div>
       </div>
       ${sinCli ? `<p class="pk-sub">ℹ️ ${nf(sinCli)} producciones sin cliente asignado. Se completan con los correos de solicitud o desde la pestaña Producciones.</p>` : ''}
+      <div class="pk-card pk-mt"><h3>Kg y producciones por mes <small class="pk-gris">· barras: kg · línea: cantidad de producciones · clic en un mes para ver su detalle</small></h3><div class="pk-chart"><canvas id="pkc-mes"></canvas></div></div>
       <div class="pk-grid2">
-        <div class="pk-card"><h3>Kg producidos por mes</h3><div class="pk-chart"><canvas id="pkc-mes"></canvas></div></div>
         <div class="pk-card"><h3>Kg por cliente</h3><div class="pk-chart"><canvas id="pkc-cli"></canvas></div></div>
+        <div class="pk-card"><h3>Producciones por cliente</h3><div class="pk-chart"><canvas id="pkc-cli-n"></canvas></div></div>
+        <div class="pk-card"><h3>Valor ingresado por mes</h3><div class="pk-chart"><canvas id="pkc-valor"></canvas></div></div>
+        <div class="pk-card"><h3>Kg promedio por producción</h3><div class="pk-chart"><canvas id="pkc-prom"></canvas></div></div>
+        <div class="pk-card"><h3>Tamaño de las producciones <small class="pk-gris">· kg por lote</small></h3><div class="pk-chart"><canvas id="pkc-tam"></canvas></div></div>
+        <div class="pk-card"><h3>Producciones por día de la semana</h3><div class="pk-chart"><canvas id="pkc-dsem"></canvas></div></div>
       </div>
-      <div class="pk-card pk-mt"><h3>Colores más producidos</h3><div class="pk-chart pk-chart-alta"><canvas id="pkc-top"></canvas></div></div>`;
+      <div class="pk-grid2">
+        <div class="pk-card"><h3>Colores más producidos <small class="pk-gris">· kg</small></h3><div class="pk-chart pk-chart-alta"><canvas id="pkc-top"></canvas></div></div>
+        <div class="pk-card"><h3>Colores más producidos <small class="pk-gris">· cantidad de producciones</small></h3><div class="pk-chart pk-chart-alta"><canvas id="pkc-top-n"></canvas></div></div>
+      </div>
+      <div class="pk-card pk-mt"><h3>Kg y producciones por año</h3><div class="pk-chart pk-chart-baja"><canvas id="pkc-anios"></canvas></div></div>`;
   }
 
   function resumenMes() {
@@ -450,10 +459,12 @@ const ProduccionKaoSection = (() => {
       </div>
       ${sinCli ? `<p class="pk-sub">ℹ️ ${nf(sinCli)} producciones del mes sin cliente asignado.</p>` : ''}
       ${ps.length ? `
-      <div class="pk-card pk-mt"><h3>Kg producidos por día · ${esc(mesLbl(mesRes))}</h3><div class="pk-chart pk-chart-baja"><canvas id="pkc-dia"></canvas></div></div>
+      <div class="pk-card pk-mt"><h3>Kg y producciones por día · ${esc(mesLbl(mesRes))} <small class="pk-gris">· barras: kg · línea: producciones</small></h3><div class="pk-chart pk-chart-baja"><canvas id="pkc-dia"></canvas></div></div>
       <div class="pk-grid2">
         <div class="pk-card"><h3>Kg por cliente</h3><div class="pk-chart"><canvas id="pkc-cli"></canvas></div></div>
-        <div class="pk-card"><h3>Últimos 12 meses</h3><div class="pk-chart"><canvas id="pkc-12"></canvas></div></div>
+        <div class="pk-card"><h3>Producciones por cliente</h3><div class="pk-chart"><canvas id="pkc-cli-n"></canvas></div></div>
+        <div class="pk-card"><h3>Últimos 12 meses <small class="pk-gris">· kg y producciones</small></h3><div class="pk-chart"><canvas id="pkc-12"></canvas></div></div>
+        <div class="pk-card"><h3>Colores del mes <small class="pk-gris">· kg</small></h3><div class="pk-chart"><canvas id="pkc-top"></canvas></div></div>
       </div>
       <div class="pk-card pk-mt"><h3>Colores producidos en el mes</h3>
         <table class="pk-table pk-mini pk-mt-s"><thead><tr><th>Color</th><th>Cliente</th><th class="num">Producciones</th><th class="num">Kg</th><th class="num">% del mes</th></tr></thead>
@@ -466,34 +477,68 @@ const ProduccionKaoSection = (() => {
     cargarChart().then(() => {
       if (tab !== 'resumen' || colorAbierto) return;
       const mk = (id, cfgc) => { const el = root.querySelector('#' + id); if (el) charts.push(new Chart(el, cfgc)); };
-      const base0 = () => ({ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => nf(c.parsed[c.chart.options.indexAxis === 'y' ? 'x' : 'y'], 1) + ' kg' } } } });
+      const AZUL = '#667eea', AZUL2 = '#4f5bd5', VERDE = '#1e7b34', NAR = '#ea580c', GRIS = '#cbd5e1';
+      const base0 = (u = ' kg') => ({ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + nf(c.parsed[c.chart.options.indexAxis === 'y' ? 'x' : 'y'], 1) + u } } } });
+      // barras de kg + línea de cantidad de producciones (eje derecho)
+      const combo = (id, labels, kg, n, colores, extra = {}) => mk(id, { data: { labels, datasets: [
+          { type: 'bar', label: 'Kg', data: kg, backgroundColor: colores || AZUL, borderRadius: 4, yAxisID: 'y', order: 2 },
+          { type: 'line', label: 'Producciones', data: n, borderColor: NAR, backgroundColor: NAR, tension: .2, pointRadius: 3, yAxisID: 'y1', order: 1 }] },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => ' ' + c.dataset.label + ': ' + nf(c.parsed.y, c.dataset.yAxisID === 'y' ? 1 : 0) } } },
+          scales: { y: { beginAtZero: true, title: { display: true, text: 'kg' } }, y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { precision: 0 }, title: { display: true, text: 'producciones' } } }, ...extra } });
+      const porCliente = ps => { const g = {}; ps.forEach(p => { const c = clienteProd(p) || 'Sin cliente'; const x = g[c] || (g[c] = { kg: 0, n: 0 }); x.kg += num(p.kg); x.n++; }); return Object.entries(g); };
       const barCli = ps => {
-        const porCli = {}; ps.forEach(p => { const c = clienteProd(p) || 'Sin cliente'; porCli[c] = (porCli[c] || 0) + num(p.kg); });
-        const cl = Object.entries(porCli).sort((a, b) => b[1] - a[1]);
-        mk('pkc-cli', { type: 'bar', data: { labels: cl.map(x => x[0]), datasets: [{ data: cl.map(x => x[1]), backgroundColor: cl.map(x => x[0] === 'Sin cliente' ? '#cbd5e1' : '#1e7b34'), borderRadius: 4 }] }, options: { ...base0(), indexAxis: 'y' } });
+        const cl = porCliente(ps);
+        const kgs = cl.slice().sort((a, b) => b[1].kg - a[1].kg).slice(0, 15), ns = cl.slice().sort((a, b) => b[1].n - a[1].n).slice(0, 15);
+        mk('pkc-cli', { type: 'bar', data: { labels: kgs.map(x => x[0]), datasets: [{ data: kgs.map(x => x[1].kg), backgroundColor: kgs.map(x => x[0] === 'Sin cliente' ? GRIS : VERDE), borderRadius: 4 }] }, options: { ...base0(), indexAxis: 'y' } });
+        mk('pkc-cli-n', { type: 'bar', data: { labels: ns.map(x => x[0]), datasets: [{ data: ns.map(x => x[1].n), backgroundColor: ns.map(x => x[0] === 'Sin cliente' ? GRIS : '#0d9488'), borderRadius: 4 }] }, options: { ...base0(' producciones'), indexAxis: 'y', scales: { x: { ticks: { precision: 0 } } } } });
       };
+      const topColores = (ps, campo, id, color, cuantos) => {
+        const g = {}; ps.forEach(p => { const x = g[p.codigo] || (g[p.codigo] = { kg: 0, n: 0 }); x.kg += num(p.kg); x.n++; });
+        const top = Object.entries(g).sort((a, b) => b[1][campo] - a[1][campo]).slice(0, cuantos);
+        mk(id, { type: 'bar', data: { labels: top.map(([c]) => { const col = colorDe(c); return col ? col.nombre : c; }), datasets: [{ data: top.map(x => x[1][campo]), backgroundColor: color, borderRadius: 4 }] },
+          options: { ...base0(campo === 'kg' ? ' kg' : ' producciones'), indexAxis: 'y', ...(campo === 'n' ? { scales: { x: { ticks: { precision: 0 } } } } : {}) } });
+      };
+
       if (vistaRes === 'mes') {
         if (!mesRes) return;
         const ps = delMes(mesRes);
         const y = Number(mesRes.slice(0, 4)), m = Number(mesRes.slice(5, 7));
         const nDias = new Date(y, m, 0).getDate();
-        const porDia = Array(nDias).fill(0); ps.forEach(p => { const d = Number(String(p.fecha).slice(8, 10)); if (d >= 1 && d <= nDias) porDia[d - 1] += num(p.kg); });
+        const kgD = Array(nDias).fill(0), nD = Array(nDias).fill(0);
+        ps.forEach(p => { const d = Number(String(p.fecha).slice(8, 10)); if (d >= 1 && d <= nDias) { kgD[d - 1] += num(p.kg); nD[d - 1]++; } });
         const finde = Array.from({ length: nDias }, (_, i) => [0, 6].includes(new Date(y, m - 1, i + 1).getDay()));
-        mk('pkc-dia', { type: 'bar', data: { labels: porDia.map((_, i) => i + 1), datasets: [{ data: porDia, backgroundColor: finde.map(f => f ? '#a5b4fc' : '#667eea'), borderRadius: 3 }] }, options: base0() });
+        combo('pkc-dia', kgD.map((_, i) => i + 1), kgD, nD, finde.map(f => f ? '#a5b4fc' : AZUL));
         barCli(ps);
         const ult = []; let k = mesRes; for (let i = 0; i < 12; i++) { ult.unshift(k); k = mesAnterior(k); }
-        mk('pkc-12', { type: 'bar', data: { labels: ult.map(x => MESES[Number(x.slice(5, 7)) - 1] + ' ' + x.slice(2, 4)), datasets: [{ data: ult.map(x => sumKg(delMes(x))), backgroundColor: ult.map(x => x === mesRes ? '#4f5bd5' : '#c7d2fe'), borderRadius: 4 }] }, options: base0() });
+        combo('pkc-12', ult.map(x => MESES[Number(x.slice(5, 7)) - 1] + ' ' + x.slice(2, 4)), ult.map(x => sumKg(delMes(x))), ult.map(x => delMes(x).length), ult.map(x => x === mesRes ? AZUL2 : '#c7d2fe'));
+        topColores(ps, 'kg', 'pkc-top', AZUL2, 12);
         return;
       }
       const ps = prodsFiltradas();
-      const porMes = Array(12).fill(0); ps.forEach(p => { porMes[Number(String(p.fecha).slice(5, 7)) - 1] += num(p.kg); });
-      mk('pkc-mes', { type: 'bar', data: { labels: MESES, datasets: [{ data: porMes, backgroundColor: '#667eea', borderRadius: 4 }] }, options: { ...base0(),
-        onClick: (_, els) => { if (!els.length || !anio) return; const mm = String(els[0].index + 1).padStart(2, '0'); if (!porMes[els[0].index]) return; vistaRes = 'mes'; mesRes = `${anio}-${mm}`; setTimeout(dibujar, 0); },
-        onHover: (ev, els) => { ev.native.target.style.cursor = els.length ? 'pointer' : 'default'; } } });
+      const kgM = Array(12).fill(0), nM = Array(12).fill(0), $M = Array(12).fill(0);
+      ps.forEach(p => { const i = Number(String(p.fecha).slice(5, 7)) - 1; if (i >= 0 && i < 12) { kgM[i] += num(p.kg); nM[i]++; $M[i] += num(p.total); } });
+      // meses que aún no llegan (año en curso): sin punto en la línea
+      const hoyYM = new Date().toISOString().slice(0, 7);
+      const nMl = nM.map((v, i) => `${anio}-${String(i + 1).padStart(2, '0')}` > hoyYM ? null : v);
+      combo('pkc-mes', MESES, kgM, nMl, AZUL, {
+        onClick: (_, els) => { if (!els.length || !anio) return; const i = els[0].index; if (!nM[i]) return; vistaRes = 'mes'; mesRes = `${anio}-${String(i + 1).padStart(2, '0')}`; setTimeout(dibujar, 0); },
+        onHover: (ev, els) => { ev.native.target.style.cursor = els.length ? 'pointer' : 'default'; } });
       barCli(ps);
-      const porCod = {}; ps.forEach(p => { porCod[p.codigo] = (porCod[p.codigo] || 0) + num(p.kg); });
-      const top = Object.entries(porCod).sort((a, b) => b[1] - a[1]).slice(0, 15);
-      mk('pkc-top', { type: 'bar', data: { labels: top.map(([c]) => { const col = colorDe(c); return col ? col.nombre : c; }), datasets: [{ data: top.map(x => x[1]), backgroundColor: '#4f5bd5', borderRadius: 4 }] }, options: { ...base0(), indexAxis: 'y' } });
+      mk('pkc-valor', { type: 'bar', data: { labels: MESES, datasets: [{ data: $M, backgroundColor: '#0891b2', borderRadius: 4 }] },
+        options: { ...base0(), plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + clp(c.parsed.y) } } }, scales: { y: { ticks: { callback: v => '$' + nf(v / 1e6, 1) + ' M' } } } } });
+      mk('pkc-prom', { type: 'line', data: { labels: MESES, datasets: [{ data: kgM.map((v, i) => nM[i] ? v / nM[i] : null), borderColor: AZUL2, backgroundColor: AZUL2, tension: .2, spanGaps: true, pointRadius: 4 }] }, options: base0(' kg por producción') });
+      const TR = [['< 50', 0, 50], ['50–100', 50, 100], ['100–200', 100, 200], ['200–500', 200, 500], ['500–1.000', 500, 1000], ['> 1.000', 1000, Infinity]];
+      mk('pkc-tam', { type: 'bar', data: { labels: TR.map(t => t[0] + ' kg'), datasets: [{ data: TR.map(([, a, b]) => ps.filter(p => num(p.kg) >= a && num(p.kg) < b).length), backgroundColor: '#9333ea', borderRadius: 4 }] }, options: { ...base0(' producciones'), scales: { y: { ticks: { precision: 0 } } } } });
+      const DS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], nS = Array(7).fill(0), kgS = Array(7).fill(0);
+      ps.forEach(p => { const f = String(p.fecha).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return; const d = (new Date(f + 'T12:00:00').getDay() + 6) % 7; nS[d]++; kgS[d] += num(p.kg); });
+      combo('pkc-dsem', DS, kgS, nS, '#6366f1');
+      topColores(ps, 'kg', 'pkc-top', AZUL2, 15);
+      topColores(ps, 'n', 'pkc-top-n', '#0d9488', 15);
+      // todos los años (con el filtro de cliente)
+      const todos = D.producciones.filter(p => pasaCliente(clienteProd(p)));
+      const ys = [...new Set(todos.map(p => String(p.fecha).slice(0, 4)).filter(x => /^\d{4}$/.test(x)))].sort();
+      combo('pkc-anios', ys, ys.map(y => sumKg(todos.filter(p => String(p.fecha).startsWith(y)))), ys.map(y => todos.filter(p => String(p.fecha).startsWith(y)).length), ys.map(y => y === anio ? AZUL2 : '#c7d2fe'));
     }).catch(err => aviso('⚠️ ' + esc(err.message), 'err'));
   }
 

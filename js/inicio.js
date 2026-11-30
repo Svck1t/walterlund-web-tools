@@ -318,8 +318,14 @@ const InicioSection = (() => {
 
   // ---------- Producción Kao ----------
   async function cargarKao(hoyIso) {
-    const d = await (await fetch('/api/kao', { cache: 'no-store' })).json();
-    if (!d.ok) throw new Error(d.error || 'Respuesta inválida');
+    // Si la planilla de Kao falla o tarda, se usa la copia que guarda la sección Kao en este navegador
+    let d = null, copia = '';
+    try { const t = await (await fetch('/api/kao', { cache: 'no-store' })).text(); d = JSON.parse(t); if (!d.ok) throw new Error(d.error || 'Respuesta inválida'); }
+    catch (err) {
+      const c = (() => { try { return JSON.parse(localStorage.getItem('wl_kao_cache_v1') || 'null'); } catch (_) { return null; } })();
+      if (!c || !c.D) throw new Error('La planilla de Kao no respondió. Intenta con 🔄 Actualizar.');
+      d = c.D; copia = new Date(c.at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    }
     const ps = d.producciones || [];
     const fecha = p => (p.fecha instanceof Date ? isoLocal(p.fecha) : String(p.fecha)).slice(0, 10);
     const ym = hoyIso.slice(0, 7), [y, m] = ym.split('-').map(Number);
@@ -331,7 +337,7 @@ const InicioSection = (() => {
     const nombre = {}; (d.colores || []).forEach(c => { nombre[c.codigo] = c.nombre; });
     const ultimas = ps.slice().sort((a, b) => fecha(b).localeCompare(fecha(a))).slice(0, 4);
     const ords = (d.ordenes || []).filter(o => ['pendiente', 'produccion'].includes(o.estado));
-    pintar('in-kao', `
+    pintar('in-kao', `${copia ? `<p class="in-sub">⚠️ Mostrando la copia de las ${copia} (la planilla no respondió)</p>` : ''}
       <div class="in-minis">
         ${mini('Kg en ' + MESES[m - 1], nf(kg(act)))}
         ${mini('Producciones', nf(act.length))}

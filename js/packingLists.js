@@ -415,8 +415,9 @@ const PackingLists = (() => {
   }
 
   // ============ PDF (formato planilla de descarga, sin costos) ============
-  function pdf(lista) {
+  async function pdf(lista) {
     if (!lista.length) return;
+    try { await Libs.pdf(); } catch (_) {}
     if (!window.jspdf || !window.jspdf.jsPDF) { toast('No se cargó la librería de PDF', true); return; }
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter', compress: true });
@@ -634,8 +635,9 @@ const PackingLists = (() => {
   // y asigna cada uno a su contenedor. Compara con lo que ya está en la web:
   // nuevo → se crea · con cambios → se actualiza (si lo marcas) · igual → no se toca
   let idlg = null, imp_ = [];
-  function elegirArchivo() {
+  async function elegirArchivo() {
     if (!cargado) { toast('Espera a que carguen los packing lists', true); return; }
+    try { await Libs.xlsx(); } catch (_) {}
     if (!window.XLSX) { toast('No se cargó la librería de Excel', true); return; }
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = '.xlsx,.xlsm,.xls';

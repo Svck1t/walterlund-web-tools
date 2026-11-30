@@ -662,7 +662,8 @@ const ReposicionSection = (() => {
 
       const btn = document.getElementById('generateTrasladoPdf');
       if (btn) {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
+          try { await Libs.pdf(); } catch (err) { alert(err.message); return; }
           // Se le suma a cada fila su valor de Pallets (si lo hay) para que el PDF
           // lo use en vez de la cantidad de resmas calculada — ver ReposicionOutputPdf.
           const paraPdf = filasFiltradas()

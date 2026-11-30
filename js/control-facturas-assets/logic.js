@@ -354,8 +354,8 @@
 
   // Carga inicial liviana (la pestaña "Ingresar" es la que se ve primero al abrir la web,
   // así que no hace falta pedir las 200 filas completas, solo las 8 del panel lateral)
-  async function cargarRecientesLigero() {
-    if (registrosCache) {
+  async function cargarRecientesLigero(forzar) {
+    if (registrosCache && !forzar) {
       renderRecientes(registrosCache);
       return;
     }
@@ -900,10 +900,17 @@
   root.getElementById("btn-refrescar-listado").addEventListener("click", () => cargarListado(true));
   root.getElementById("btn-refrescar-dashboard").addEventListener("click", () => cargarDashboard(true));
 
-  // ----- Sincronización automática cada 45s (solo si la pestaña está visible) -----
+  // ----- Sincronización automática cada 45s (solo si la pestaña está visible y estás EN esta sección) -----
+  const refrescarActivo = () => {
+    const activo = root.querySelector(".tab-btn.active")?.dataset.tab;
+    if (activo === "buscar") cargarListado(true);
+    if (activo === "ingresar") cargarRecientesLigero(true); // solo las 8 del panel, no el listado completo
+    if (activo === "dashboard") cargarDashboard(true);
+  };
+  // Al volver a la sección: actualizar al tiro (mientras estabas en otra no se consultó nada)
+  if (root.host) root.host.addEventListener("cf:volver", refrescarActivo);
   setInterval(() => {
     if (document.visibilityState !== "visible") return;
-    const activo = root.querySelector(".tab-btn.active")?.dataset.tab;
-    if (activo === "buscar" || activo === "ingresar") cargarListado(true);
-    if (activo === "dashboard") cargarDashboard(true);
+    if (!root.host || !root.host.isConnected) return; // estás en otra sección: no cargar el Apps Script
+    refrescarActivo();
   }, 45000);

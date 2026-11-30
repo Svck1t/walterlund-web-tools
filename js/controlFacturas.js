@@ -92,9 +92,11 @@ const ControlFacturasSection = (() => {
       });
     }
 
+    const yaEstaba = !!hostEl && !!loadPromise;
     try {
       await loadPromise;
       mount.appendChild(hostEl);
+      if (yaEstaba) hostEl.dispatchEvent(new Event('cf:volver'));
     } catch (err) {
       console.error('Control de Facturas:', err);
       mount.innerHTML = `

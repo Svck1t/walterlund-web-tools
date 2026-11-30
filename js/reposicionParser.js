@@ -127,6 +127,7 @@ return parseHtmlTable(text);
 }
 
 const buffer = await readAsArrayBuffer(file);
+await Libs.xlsx();
 return parseBinaryWorkbook(buffer);
 }
 

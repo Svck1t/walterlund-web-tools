@@ -1,3 +1,4 @@
+html { scrollbar-gutter: stable; } /* evita salto de ancho cuando aparece la barra de scroll */
 /* ============================================
    WalterLund — Plataforma Interna
    Tokens de diseño (basados en la captura)

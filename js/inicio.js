@@ -80,6 +80,16 @@ const InicioSection = (() => {
     const h = hoy.getHours();
     const saludo = h < 12 ? 'Buenos días' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
     const nombre = (document.querySelector('.user-name')?.textContent || '').trim().split(' ')[0];
+    const hoyIso = isoLocal(hoy);
+
+    // Redibujo (datos nuevos en segundo plano o botón Actualizar): si el Inicio ya está en pantalla,
+    // no se vuelve a armar ni se pone "Cargando…"; solo se refrescan los datos encima de lo que ya se ve.
+    if (container.querySelector(':scope > .in #in-grid')) {
+      const hora = container.querySelector('#in-hora');
+      if (hora) hora.textContent = 'actualizado a las ' + horaAhora();
+      cargarTodo(hoyIso);
+      return;
+    }
 
     root.innerHTML = `
       <div class="in">
@@ -95,7 +105,7 @@ const InicioSection = (() => {
              ['k-nc', '↩️', 'NC por emitir', 'notas-credito'], ['k-par', '📋', 'Parciales abiertos', 'parciales'], ['k-comp', '🛒', 'Compras del mes', 'compras-nacionales']]
             .map(([id, ic, l, sec]) => `<button class="in-kpi" id="${id}" data-ir="${sec}"><span class="in-kpi-ic">${ic}</span><div><strong>…</strong><span>${l}</span><small></small></div></button>`).join('')}
         </div>
-        <div class="in-grid">
+        <div class="in-grid" id="in-grid">
           <div class="in-colm">
             ${tarjeta('in-cont', '📦', 'Importaciones', 'cola-contenedores')}
             ${tarjeta('in-repo', '🔄', 'Reposición sugerida', 'reposicion')}
@@ -117,7 +127,10 @@ const InicioSection = (() => {
       if (b) document.querySelector(`.nav-item[data-section="${b.dataset.ir}"]`)?.click();
     });
 
-    const hoyIso = isoLocal(hoy);
+    cargarTodo(hoyIso);
+  }
+
+  function cargarTodo(hoyIso) {
     cargarContenedores().catch(err => pintarError('in-cont', err));
     cargarReposicion().catch(err => pintarError('in-repo', err));
     cargarTraslados(hoyIso).catch(err => pintarError('in-tras', err));

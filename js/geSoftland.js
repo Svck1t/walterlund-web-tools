@@ -5,7 +5,9 @@
 // Se usa en Control Importaciones (ver la GE) y en Packing Lists (armar el PL desde la GE).
 // =====================================================
 const GESoftland = (() => {
-  let docs = null;          // documentos cargados
+  let docs = null;          // documentos cargados (concepto 10)
+  let docs02 = null;        // respaldo: guías de recepción concepto 02 "Compra con Factura" (todo el historial)
+  let cargando02 = null;
   let desdeCargado = null;  // '' = todo el historial; 'YYYY-MM-DD' = desde esa fecha
   let cargando = null;
   let tplP = null;
@@ -42,12 +44,24 @@ const GESoftland = (() => {
     return docs;
   }
 
+  // Respaldo: algunas GE de importación no son concepto 10 (ej. las que van directo a cliente o a otra bodega)
+  async function cargar02() {
+    if (docs02) return docs02;
+    if (!cargando02) cargando02 = fetch('/api/guia?recepciones=02', { cache: 'no-store' }).then(r => r.json()).then(d => {
+      if (!d.ok) throw new Error(d.error || 'No se pudieron leer las guías de compra de Softland');
+      docs02 = (d.docs || []).filter(x => x.estado !== 'Nula').map(x => ({ ...x, concepto: '02' }));
+      return docs02;
+    }).finally(() => { cargando02 = null; });
+    return cargando02;
+  }
+
   // Busca la guía de un N° de GE. Si hay más de un folio igual (distintas bodegas),
   // prefiere la de la misma bodega y la de fecha más cercana a la llegada.
   function buscar(ge, row) {
-    if (!docs) return null;
+    if (!docs && !docs02) return null;
     const n = soloNum(ge); if (!n) return null;
-    const cand = docs.filter(x => soloNum(x.folio) === n);
+    let cand = (docs || []).filter(x => soloNum(x.folio) === n);
+    if (!cand.length && docs02) cand = docs02.filter(x => soloNum(x.folio) === n);
     if (cand.length <= 1) return cand[0] || null;
     const bod = String(row && row.bodega || '').toUpperCase();
     const ref = String(row && (row.llegada || row.eta) || '');
@@ -84,7 +98,7 @@ const GESoftland = (() => {
     if (!tplP) tplP = fetch('data/guias-plantillas.json').then(r => r.json()).then(t => {
       const base = JSON.parse(JSON.stringify(t.entrada));
       const fila = base.els.find(e => e.key === 'cantidad');
-      base.els.forEach(e => { if (e.text === 'Transferencia desde otra Bodega') e.text = 'Producto Terminado de Producción a Bodega'; });
+      base.els.forEach(e => { if (e.text === 'Transferencia desde otra Bodega') { e.text = 'Producto Terminado de Producción a Bodega'; e.key = 'concepto'; } });
       const der = (key, cx0, cx1, extra = {}) => ({ ...fila, key, align: 'right', cx0, cx1, w: undefined, ...extra });
       base.els.push(der('precio', 440, 500), der('total', 505, 578));
       const tn = base.els.find(e => e.text && e.text.replace(/\s+/g, ' ') === 'Total Neto');
@@ -102,7 +116,7 @@ const GESoftland = (() => {
     const glosa = doc.glosa || doc.descripcion ||
       (row ? [row.proveedor, row.orden, row.contenedor, row.llegada ? fLarga(row.llegada).slice(0, 6).replace(/\//g, '-') : ''].filter(Boolean).join(' ') : '');
     const neto = doc.total != null ? doc.total : (doc.lineas || []).reduce((s, l) => s + (Number(l.total) || 0), 0);
-    return { folio: doc.folio, fecha: fLarga(doc.fecha), usuario: doc.usuario || doc.digitador || '', estado: doc.estado || 'Vigente',
+    return { concepto: doc.concepto === '02' ? 'Compra con Factura' : 'Producto Terminado de Producción a Bodega', folio: doc.folio, fecha: fLarga(doc.fecha), usuario: doc.usuario || doc.digitador || '', estado: doc.estado || 'Vigente',
       glosa, destino: doc.bodega || '', lineas, neto: nf(neto) };
   }
 
@@ -152,7 +166,8 @@ const GESoftland = (() => {
       await cargar(desde);
       let gs = buscarTodas(row);
       if (gs.length < ges.length && desde) { await cargar(''); gs = buscarTodas(row); }
-      if (!gs.length) throw new Error(`Softland no tiene la GE N° ${ges.join(' / ')} (concepto 10). Revisa el N° en el Excel; si la guía es de hoy, puede tardar unos minutos en llegar.`);
+      if (gs.length < ges.length) { await cargar02(); gs = buscarTodas(row); }
+      if (!gs.length) throw new Error(`Softland no tiene la GE N° ${ges.join(' / ')} (ni en concepto 10 ni en Compra con Factura). Revisa el N° en el Excel; si la guía es de hoy, puede tardar unos minutos en llegar.`);
       if (!window.GuiaSoftland) throw new Error('Falta cargar js/guiaSoftland.js');
       const tpl = await plantilla();
       abrirVisor(titulo, gs.map(doc => GuiaSoftland.renderGuia(tpl, datosGuia(doc, row))).join(''));
@@ -161,6 +176,6 @@ const GESoftland = (() => {
     }
   }
 
-  return { cargar, buscar, buscarTodas, listaGE, cargarPesos, lineasPL, ver };
+  return { cargar, cargar02, buscar, buscarTodas, listaGE, cargarPesos, lineasPL, ver };
 })();
 window.GESoftland = GESoftland; // visible para las otras secciones (los const de nivel superior no quedan en window)

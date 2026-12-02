@@ -875,7 +875,9 @@ const ContendedoresSection = (() => {
     const res = await fetch(API_URL, { cache: 'no-store' });
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Respuesta inválida');
-    return { ...clasificar(data.rows, data.hoy), fechaHoy: data.hoy, sync: data.sync, horaLimite: HORA_LIMITE };
+    const lista = (data.rows || []).map(r => ({ ...r }));
+    numerar(lista, data.hoy);   // mismo N° automático que en la sección
+    return { ...clasificar(lista, data.hoy), fechaHoy: data.hoy, sync: data.sync, horaLimite: HORA_LIMITE };
   }
 
   // Para Packing Lists: filas de Importaciones (2026 + histórico) sin depender de que esta sección esté abierta

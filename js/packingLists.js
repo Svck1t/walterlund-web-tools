@@ -273,7 +273,7 @@ const PackingLists = (() => {
           <div class="pl-list-head">
             <input class="ci-search pl-search" id="pl-q" type="search" placeholder="Buscar contenedor, GE, código o producto" value="${esc(st.q)}">
             <div class="pl-filters" id="pl-filters"></div>
-            <div class="pl-new-sm"><button class="pl-b" data-importar>📥 Importar Excel</button><button class="pl-b pl-pri" data-new>➕ Nuevo</button></div>
+            <div class="pl-new-sm"><button class="pl-b" data-importar>📥 Importar Excel</button><button class="pl-b" data-desdege>🧾 Desde GE</button><button class="pl-b pl-pri" data-new>➕ Nuevo</button></div>
           </div>
           <div class="pl-items" id="pl-items"><p class="ci-empty">Cargando packing lists…</p></div>
           <div class="pl-selbar" id="pl-selbar"><span id="pl-seln"></span><button class="pl-b" id="pl-selclear">Limpiar</button><button class="pl-b pl-pri" id="pl-selprint">Descargar PDF</button></div>
@@ -307,6 +307,7 @@ const PackingLists = (() => {
     });
     body.querySelector('.pl-new-sm [data-new]').addEventListener('click', () => abrirForm(null));
     body.querySelector('.pl-new-sm [data-importar]').addEventListener('click', elegirArchivo);
+    body.querySelector('.pl-new-sm [data-desdege]').addEventListener('click', abrirDesdeGE);
     body.querySelector('#pl-selall').addEventListener('click', e => { e.preventDefault(); filtrados().forEach(pl => st.marked.add(pl.id)); renderList(); });
     body.querySelector('#pl-selclear').addEventListener('click', () => { st.marked.clear(); renderList(); });
     body.querySelector('#pl-selprint').addEventListener('click', () => pdf(ordenados().filter(pl => st.marked.has(pl.id))));
@@ -314,6 +315,8 @@ const PackingLists = (() => {
       if (e.target.closest('[data-back]')) body.querySelector('.pl-wrap').classList.remove('pl-show');
       if (e.target.closest('[data-new]')) abrirForm(null);
       if (e.target.closest('[data-importar]')) elegirArchivo();
+      if (e.target.closest('[data-desdege]')) abrirDesdeGE();
+      if (e.target.closest('[data-verge]')) { const pl = items.find(x => x.id === st.sel); if (pl && window.GESoftland) GESoftland.ver({ ...info(pl).r, ge: info(pl).guias.join(', '), contenedor: (info(pl).r.contenedor || pl.c) }); }
       if (e.target.closest('[data-edit]')) abrirForm(items.find(x => x.id === st.sel));
       if (e.target.closest('[data-pdf1]')) pdf(items.filter(x => x.id === st.sel));
       if (e.target.closest('[data-imp]')) { const pl = items.find(x => x.id === st.sel); if (pl && pl.c) ContendedoresSection.abrir(info(pl).r.contenedor || pl.c); }
@@ -384,7 +387,7 @@ const PackingLists = (() => {
 
   function renderDetail() {
     const el = body && body.querySelector('#pl-detail'); if (!el) return;
-    const bar = (extra = '') => `<div class="pl-top"><button class="pl-b pl-back" data-back>‹ Contenedores</button><span></span><div class="pl-acts">${extra}<button class="pl-b" data-importar>📥 Importar Excel</button><button class="pl-b pl-pri" data-new>➕ Nuevo packing list</button></div></div>`;
+    const bar = (extra = '') => `<div class="pl-top"><button class="pl-b pl-back" data-back>‹ Contenedores</button><span></span><div class="pl-acts">${extra}<button class="pl-b" data-importar>📥 Importar Excel</button><button class="pl-b" data-desdege>🧾 PL desde GE</button><button class="pl-b pl-pri" data-new>➕ Nuevo packing list</button></div></div>`;
     if (errorCarga) { el.innerHTML = bar() + `<p class="ci-err">Revisa que api/packing-lists.js tenga la URL del Web App. <button class="pl-b" data-retry>Reintentar</button></p>`; return; }
     const pl = items.find(x => x.id === st.sel);
     if (!pl) { el.innerHTML = bar() + `<p class="ci-empty">${cargado ? 'Elige un contenedor de la lista o crea un packing list nuevo' : 'Cargando…'}</p>`; return; }
@@ -398,7 +401,7 @@ const PackingLists = (() => {
       </div>
       <div class="pl-facts">
         <div><span>Bodega destino</span><b><span class="ci-bod${bc ? ' ci-bod-' + bc : ''}">${esc(bodLbl(i.bodega))}</span></b></div>
-        <div><span>${i.guias.length > 1 ? 'Guías de entrada' : 'Guía de entrada'}</span><b>${i.guias.length ? i.guias.map(esc).join(', ') : '—'}</b></div>
+        <div><span>${i.guias.length > 1 ? 'Guías de entrada' : 'Guía de entrada'}</span><b>${i.guias.length ? i.guias.map(esc).join(', ') + (window.GESoftland ? ' <button class="ci-ge" data-verge title="Ver guía de entrada de Softland">🧾 Ver</button>' : '') : '—'}</b></div>
         <div><span>Llegada</span><b>${i.r.llegada ? fLarga(i.r.llegada) : i.r.eta ? fLarga(i.r.eta) + ' (ETA)' : '—'}</b></div>
         <div><span>Estado</span><b>${esc(cap(i.r.estado || '')) || '—'}</b></div>
         ${has(pl, 3) ? `<div><span>Total kg</span><b>${nf(sum(3), 1)}</b></div>` : ''}
@@ -791,6 +794,135 @@ const PackingLists = (() => {
     }
   }
 
+  // ============ PL DESDE LA GUÍA DE ENTRADA (Softland) ============
+  // Para contenedores recepcionados sin packing list: arma el PL con los productos de su GE
+  // (código, producto, cantidad y costo; kg = cantidad × peso del producto cuando se conoce).
+  let gdlg = null, ge_ = [];
+  function crearGEDialog() {
+    if (gdlg) return;
+    gdlg = document.createElement('dialog');
+    gdlg.className = 'pl-dlg pl-idlg';
+    gdlg.innerHTML = `
+      <div class="pl-dlg-head"><h2>Packing lists desde la guía de entrada</h2><button class="pl-x" data-close aria-label="Cerrar">✕</button></div>
+      <div class="pl-dlg-body" id="pl-gbody"></div>
+      <div class="pl-dlg-foot"><span id="pl-gsum"></span><span class="ci-err" id="pl-gerr"></span>
+        <button class="pl-b" id="pl-gone">Probar con 1</button><button class="pl-b pl-pri" id="pl-gall">Generar todos</button></div>`;
+    document.body.appendChild(gdlg);
+    gdlg.querySelector('[data-close]').addEventListener('click', () => { if (!gdlg.dataset.busy) gdlg.close(); });
+    gdlg.addEventListener('cancel', e => { if (gdlg.dataset.busy) e.preventDefault(); });
+    gdlg.querySelector('#pl-gbody').addEventListener('change', e => {
+      const i = e.target.dataset.gi;
+      if (i !== undefined) { ge_[i].on = e.target.checked; sumGE(); }
+      if (e.target.dataset.gall !== undefined) { ge_.forEach(o => { if (o.pl) o.on = e.target.checked; }); renderGE(); }
+    });
+    gdlg.querySelector('#pl-gbody').addEventListener('click', e => {
+      const v = e.target.closest('[data-gver]'); if (v && window.GESoftland) GESoftland.ver(ge_[v.dataset.gver].r);
+    });
+    gdlg.querySelector('#pl-gone').addEventListener('click', () => guardarGE(true));
+    gdlg.querySelector('#pl-gall').addEventListener('click', () => guardarGE(false));
+  }
+  async function abrirDesdeGE() {
+    if (!window.GESoftland) { toast('Falta cargar js/geSoftland.js', true); return; }
+    if (!cargado) { toast('Espera a que carguen los packing lists', true); return; }
+    crearGEDialog();
+    const b = gdlg.querySelector('#pl-gbody');
+    b.innerHTML = '<p class="ci-empty">Buscando contenedores sin packing list y sus guías en Softland…</p>';
+    gdlg.querySelector('#pl-gerr').textContent = '';
+    gdlg.showModal();
+    try {
+      // recepcionados con N° de GE y sin packing list (uno por contenedor)
+      const vistos = new Set();
+      const cand = [...imp.values()].filter(r => {
+        const k = key(r.contenedor);
+        if (!k || vistos.has(k) || porCont.has(k)) return false;
+        vistos.add(k);
+        return String(r.estado || '').toUpperCase().includes('RECEPCIONADO') && GESoftland.listaGE(r.ge).length;
+      });
+      await Promise.all([GESoftland.cargar(''), GESoftland.cargarPesos()]);
+      ge_ = cand.map(r => {
+        const c = norm(r.contenedor);
+        const guias = GESoftland.buscarTodas(r);
+        const ges = GESoftland.listaGE(r.ge);
+        let motivo = '';
+        if (!/^[A-Z]{4}\d{7}$/.test(c)) motivo = `N° de contenedor no válido ("${r.contenedor}")`;
+        else if (!guias.length) motivo = `GE ${ges.join(' / ')} no está en Softland`;
+        else if (guias.length < ges.length) motivo = `Solo se encontró ${guias.length} de ${ges.length} guías`;
+        const l = guias.length ? GESoftland.lineasPL(guias) : [];
+        const valido = /^[A-Z]{4}\d{7}$/.test(c);
+        const pl = valido && l.length ? {
+          id: null, c, g: ges, b: BODEGAS.find(x => String(bodDe(r)).toUpperCase().includes(x)) || 'POR ASIGNAR',
+          f: 'simple', lb: null, lc: 'Cantidad', l, origen: 'GE Softland' } : null;
+        if (!motivo && !pl) motivo = 'La guía no tiene productos';
+        return { r, c, ges, pl, motivo, on: !!pl };
+      }).sort((a, b) => String(b.r.llegada || b.r.eta || '').localeCompare(String(a.r.llegada || a.r.eta || '')));
+      renderGE();
+    } catch (err) {
+      b.innerHTML = `<p class="ci-err">No se pudieron leer las guías de Softland: ${esc(err.message)}</p>`;
+    }
+  }
+  function renderGE() {
+    const listos = ge_.map((o, i) => [o, i]).filter(([o]) => o.pl), sin = ge_.filter(o => !o.pl);
+    const sum = (pl, k) => pl.l.reduce((t, l) => t + (Number(l[k]) || 0), 0);
+    const fila = ([o, i]) => `<tr>
+      <td><input type="checkbox" data-gi="${i}" ${o.on ? 'checked' : ''} aria-label="Generar ${esc(o.c)}"></td>
+      <td><b class="pl-ic">${esc(o.c)}</b>${o.motivo ? ` <span class="pl-tag pl-tag-c">${esc(o.motivo)}</span>` : ''}
+        <small>${esc(o.r.proveedor || '')}${o.r.material ? ' · ' + esc(o.r.material) : ''} · ${fLarga(o.r.llegada || o.r.eta)}</small>
+        <small class="pl-idet">${o.pl.l.map(l => esc(l[0] + ' ' + l[1])).slice(0, 3).join('<br>')}${o.pl.l.length > 3 ? '<br>…' : ''}</small></td>
+      <td class="num">${o.pl.l.length}</td>
+      <td class="num">${o.pl.l.some(l => l[3]) ? nf(sum(o.pl, 3), 1) : '—'}</td>
+      <td class="num">${nf(sum(o.pl, 6))}</td>
+      <td><button class="ci-ge" data-gver="${i}" title="Ver la guía">🧾 ${esc(o.ges.join(', '))}</button></td>
+      <td><span class="ci-bod${bodCls(o.pl.b) ? ' ci-bod-' + bodCls(o.pl.b) : ''}">${esc(bodLbl(o.pl.b))}</span></td></tr>`;
+    const head = '<thead><tr><th style="width:28px"></th><th>Contenedor</th><th class="num">Líneas</th><th class="num">Total kg</th><th class="num">Cantidad</th><th>GE</th><th>Bodega</th></tr></thead>';
+    gdlg.querySelector('#pl-gbody').innerHTML = !ge_.length
+      ? '<p class="ci-empty">✅ No hay contenedores recepcionados con GE que estén sin packing list.</p>'
+      : `<p class="pl-hint" style="margin:0 0 12px">Contenedores <b>recepcionados</b> con N° de GE en el Excel y <b>sin packing list</b>. El PL se arma con los productos de su guía de entrada de Softland (código, producto, cantidad y costo); el kg se calcula con el peso de cada producto cuando se conoce. Prueba primero con uno y revísalo.</p>` +
+        (listos.length ? `<h3 class="pl-ih"><label><input type="checkbox" data-gall ${listos.every(([o]) => o.on) ? 'checked' : ''}> Listos para generar (${listos.length})</label></h3>
+        <div class="ci-table-wrap"><table class="ci-table pl-itable">${head}<tbody>${listos.map(fila).join('')}</tbody></table></div>` : '') +
+        (sin.length ? `<p class="pl-igh">⚠️ ${sin.length} sin guía utilizable (no se generan):</p><ul class="pl-gsin">${sin.map(o => `<li><b>${esc(o.r.contenedor)}</b> · GE ${esc(o.ges.join(', '))} — ${esc(o.motivo)}</li>`).join('')}</ul>` : '');
+    sumGE();
+  }
+  function sumGE() {
+    const n = ge_.filter(o => o.on && o.pl).length;
+    gdlg.querySelector('#pl-gsum').textContent = n ? `${n} marcado${n > 1 ? 's' : ''}` : 'Nada marcado';
+    const all = gdlg.querySelector('#pl-gall'), one = gdlg.querySelector('#pl-gone');
+    all.disabled = !n; all.textContent = n ? `Generar ${n}` : 'Generar todos';
+    one.disabled = !n;
+  }
+  async function guardarGE(soloUno) {
+    let lista = ge_.filter(o => o.on && o.pl);
+    if (soloUno) lista = lista.slice(0, 1);
+    if (!lista.length) return;
+    const err = gdlg.querySelector('#pl-gerr'), btns = gdlg.querySelectorAll('#pl-gone,#pl-gall');
+    err.textContent = ''; btns.forEach(b => { b.disabled = true; }); gdlg.dataset.busy = '1';
+    const fallos = []; let ok = 0;
+    for (let k = 0; k < lista.length; k++) {
+      const o = lista[k];
+      gdlg.querySelector('#pl-gsum').textContent = `Guardando ${k + 1} de ${lista.length}…`;
+      try {
+        const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', pl: o.pl }) });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'No se pudo guardar');
+        o.hecho = d.id || true; ok++;
+      } catch (e) { fallos.push(`${o.c}: ${e.message}`); }
+    }
+    delete gdlg.dataset.busy;
+    await cargar(true);
+    ge_ = ge_.filter(o => !o.hecho);
+    renderFilters(); renderList();
+    if (soloUno && ok) {
+      // muestra el de prueba para revisarlo
+      const pl = porCont.get(key(lista[0].c));
+      gdlg.close();
+      if (pl) { st.sel = pl.id; st.q = ''; st.bod = 'Todas'; const q = body && body.querySelector('#pl-q'); if (q) q.value = ''; renderFilters(); renderList(); renderDetail(); scrollAlSel(); }
+      toast(`PL de prueba creado para ${lista[0].c}. Revísalo y vuelve a "PL desde GE" para generar el resto.`);
+      return;
+    }
+    renderDetail();
+    if (fallos.length) { renderGE(); err.textContent = `${ok} generados, ${fallos.length} con error: ${fallos.slice(0, 3).join(' · ')}${fallos.length > 3 ? '…' : ''}`; }
+    else { gdlg.close(); toast(`${ok} packing list${ok > 1 ? 's' : ''} generado${ok > 1 ? 's' : ''} desde la GE`); }
+  }
+
   function toast(msg, error) {
     const t = document.createElement('div');
     t.className = 'ci-toast' + (error ? ' ci-toast-err' : '');
@@ -826,6 +958,7 @@ const PackingLists = (() => {
       .pl-selbar span{flex:1;font-weight:600;font-size:14px;white-space:nowrap}
       .pl-count{display:flex;justify-content:space-between;padding:8px 12px;font-size:12px;color:#6b7280;border-top:1px solid #eef0f3}
       .pl-count a{color:#4f5bd5}
+      .pl-gsin{margin:4px 0 0;padding-left:18px;font-size:12.5px;color:#4b5563;max-height:180px;overflow:auto}
       .pl-b{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;white-space:nowrap;font-size:13px;color:#1f2937}
       .pl-b:hover{background:#f5f7fa}
       .pl-pri{background:#1e7b34;border-color:#1e7b34;color:#fff}

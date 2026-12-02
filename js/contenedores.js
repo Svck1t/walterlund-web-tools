@@ -25,6 +25,7 @@ const ContendedoresSection = (() => {
   let dashYear = null;
   let charts = [];
   let pendiente = null;   // contenedor a mostrar al entrar desde Packing Lists
+  let anio = null;        // año visible en "Todas las importaciones" (null = el actual)
 
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -79,6 +80,19 @@ const ContendedoresSection = (() => {
         if (nuevo) { irTab('packing'); PackingLists.formNuevo(nuevo.dataset.plnew); return; }
         const pdf = e.target.closest('[data-plpdf]');
         if (pdf) { PackingLists.pdfContenedores(pdf.dataset.plpdf.split(',')); return; }
+        const ge = e.target.closest('[data-ge]');
+        if (ge) {
+          const [c, f] = ge.dataset.ge.split('|');
+          const r = rows.find(x => normCont(x.contenedor) === c && (fechaRef(x) || '') === f) || rows.find(x => normCont(x.contenedor) === c);
+          if (r && window.GESoftland) GESoftland.ver(r);
+          return;
+        }
+        const ya = e.target.closest('[data-anio]');
+        if (ya) {
+          anio = ya.dataset.anio; filtro = '';
+          const b = root.querySelector('#ci-buscar'); if (b) b.value = '';
+          renderTabla(); return;
+        }
       });
       root.addEventListener('input', e => {
         if (e.target.id === 'ci-buscar') { filtro = e.target.value; renderTabla(); }
@@ -108,7 +122,7 @@ const ContendedoresSection = (() => {
       if (sig === lastSig && sigPL === lastSigPL && !mostrarCarga) { renderMeta(); return; } // sin cambios: no redibuja
       lastSigPL = sigPL;
       lastSig = sig;
-      rows = unir(data.rows, hist ? hist.rows : []);
+      rows = preparar(data.rows, data.hoy);
       render();
     } catch (err) {
       console.error(err);
@@ -134,13 +148,35 @@ const ContendedoresSection = (() => {
     return actual.concat(viejas.filter(r => !ya.has(normCont(r.contenedor) + '|' + (r.llegada || ''))));
   }
 
+  // Une con el histórico y numera (copia de cada fila: no se tocan los datos originales)
+  function preparar(actual, hoyIso) {
+    const lista = unir(actual, hist ? hist.rows : []).map(r => ({ ...r }));
+    numerar(lista, hoyIso);
+    return lista;
+  }
+
+  // N° correlativo del año: los recepcionados que no tienen N° en el Excel reciben el siguiente
+  // (después del mayor N° del año), en orden de llegada (fecha + hora). Lo escrito en el Excel siempre manda.
+  function numerar(lista, hoyIso) {
+    const y = String(hoyIso || '').slice(0, 4);
+    if (!y) return;
+    const delAnio = lista.filter(r => recep(r) && String(fechaRef(r) || '').startsWith(y));
+    let max = 0;
+    delAnio.forEach(r => { const n = parseInt(r.n, 10); if (n > max) max = n; });
+    delAnio.filter(r => !String(r.n ?? '').trim())
+      .sort((a, b) => (fechaRef(a) + (a.hora || '99:99')).localeCompare(fechaRef(b) + (b.hora || '99:99')) || String(a.ge || '').localeCompare(String(b.ge || '')))
+      .forEach(r => { r.n = String(++max); r.nAuto = true; });
+  }
+
   // ============ CLASIFICACIÓN ============
   function clasificar(lista = rows, hoyIso = meta.hoy) {
     const hoy = isoToDay(hoyIso);
     const dow = (new Date(hoy * 86400000).getUTCDay() + 6) % 7; // 0 = lunes
     const finSemana = hoy + (6 - dow);
     const finProx = finSemana + 7;
-    const out = { hoy: [], dias: [], semana: [] };
+    const out = { hoy: [], dias: [], semana: [], hoyOk: [] };
+    // recepcionados hoy: se quedan en el panel "Hoy" (en verde)
+    lista.filter(r => recep(r) && r.llegada && isoToDay(r.llegada) === hoy).forEach(r => out.hoyOk.push(r));
 
     lista.filter(r => !recep(r) && fechaRef(r)).forEach(r => {
       if (r.llegada) {
@@ -177,7 +213,7 @@ const ContendedoresSection = (() => {
     const nPend = rows.filter(r => !recep(r)).length;
 
     root.querySelector('#ci-kpis').innerHTML = [
-      ['Hoy (antes ' + HORA_LIMITE + ')', g.hoy.length],
+      ['Hoy (antes ' + HORA_LIMITE + ')', g.hoyOk.length ? `${g.hoyOk.length}/${g.hoy.filter(r => r.tagCls !== 'late').length + g.hoyOk.length} <small>recepcionados</small>` : g.hoy.length],
       ['Próximos días', g.dias.length],
       ['Próxima semana', g.semana.length],
       ['✅ Recepcionados ' + yHoy, nRecep],
@@ -197,13 +233,14 @@ const ContendedoresSection = (() => {
     } else if (tab === 'proximos') {
       body.innerHTML = `<div class="ci-legend"><span class="ci-sw-ald"></span>Aldunate <span class="ci-sw-viel"></span>Viel</div>
       <div class="ci-cols">
-        ${panel('📍 Hoy (antes ' + HORA_LIMITE + ')', g.hoy)}
+        ${panel('📍 Hoy (antes ' + HORA_LIMITE + ')', g.hoy, g.hoyOk)}
         ${panel('⏰ Próximos días (esta semana)', g.dias)}
         ${panel('🗓️ Próxima semana', g.semana)}
       </div>`;
     } else {
       body.innerHTML = `
-        <input id="ci-buscar" class="ci-search" type="search" placeholder="Buscar contenedor, orden, proveedor, material o bodega" value="${esc(filtro)}">
+        <div class="ci-tools"><input id="ci-buscar" class="ci-search" type="search" placeholder="Buscar contenedor, orden, proveedor, material, bodega o GE" value="${esc(filtro)}">
+        <div class="ci-years" id="ci-years"></div></div>
         <div class="ci-table-wrap" id="ci-tabla"></div>`;
       renderTabla();
     }
@@ -226,26 +263,56 @@ const ContendedoresSection = (() => {
     render();
   }
 
-  function panel(titulo, lista) {
-    const items = lista.length ? lista.map(r => `
-      <li class="ci-item${bodCls(r.bodega) ? ' ci-b-' + bodCls(r.bodega) : ''}${r.tagCls === 'late' ? ' ci-late' : ''}">
+  // Botón para ver la guía de entrada de Softland (si el Excel tiene N° de GE)
+  const btnGE = (r, corto) => r.ge ? `<button class="ci-ge" data-ge="${esc(normCont(r.contenedor))}|${esc(fechaRef(r) || '')}" title="Ver guía de entrada de Softland">🧾 ${corto ? '' : 'GE '}${esc(r.ge)}</button>` : '';
+
+  function panel(titulo, lista, listos = []) {
+    const item = (r, ok) => `
+      <li class="ci-item${bodCls(r.bodega) ? ' ci-b-' + bodCls(r.bodega) : ''}${r.tagCls === 'late' ? ' ci-late' : ''}${ok ? ' ci-ok' : ''}">
         <div>
-          <b>${esc(r.contenedor)}</b>${r.tag ? ` <em class="ci-tag ci-tag-${r.tagCls}">${r.tag}</em>` : ''} ${badgePL(r)}
+          <b>${esc(r.contenedor)}</b>${ok ? ` <em class="ci-tag ci-tag-ok">✅ N° ${esc(r.n)}</em>` : r.tag ? ` <em class="ci-tag ci-tag-${r.tagCls}">${r.tag}</em>` : ''} ${badgePL(r)} ${ok ? btnGE(r) : ''}
           <small>${fCorta(fechaRef(r))}${r.hora ? ' ' + esc(r.hora) : ''}${r.llegada ? '' : ' (ETA)'} · ${esc(r.proveedor)}</small>
           <small>${esc(r.material)} · ${kg(r.peso)}${r.bodega ? ' · ' + esc(r.bodega) : ''}</small>
         </div>
-      </li>`).join('') : '<li class="ci-empty">Sin contenedores</li>';
-    const conPL = lista.map(r => normCont(r.contenedor)).filter(c => PackingLists.tiene(c));
+      </li>`;
+    const ordenOk = listos.slice().sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+    const total = lista.length + ordenOk.length;
+    const delDia = lista.filter(r => r.tagCls !== 'late').length + ordenOk.length;
+    const items = total ? lista.map(r => item(r, false)).join('') + ordenOk.map(r => item(r, true)).join('') : '<li class="ci-empty">Sin contenedores</li>';
+    const todos = lista.concat(ordenOk);
+    const conPL = todos.map(r => normCont(r.contenedor)).filter(c => PackingLists.tiene(c));
     const btnPdf = conPL.length ? `<button class="ci-pl ci-pl-pdf" data-plpdf="${esc(conPL.join(','))}" title="Descargar los packing lists de esta lista">📄 PDF (${conPL.length})</button>` : '';
-    return `<section class="ci-panel"><h3>${titulo}<span>${btnPdf}${lista.length}</span></h3><ul>${items}</ul></section>`;
+    const cuenta = ordenOk.length ? `<span class="ci-cnt-ok" title="Recepcionados / contenedores del día${delDia < total ? ' (sin contar atrasados)' : ''}">✅ ${ordenOk.length}/${delDia}</span>` : total;
+    return `<section class="ci-panel"><h3>${titulo}<span>${btnPdf}${cuenta}</span></h3><ul>${items}</ul></section>`;
+  }
+
+  // Años con importaciones (el actual siempre), del más nuevo al más viejo
+  function aniosDisponibles() {
+    const yHoy = String(meta.hoy || '').slice(0, 4);
+    const set = new Set(yHoy ? [yHoy] : []);
+    rows.forEach(r => { const y = String(fechaRef(r) || '').slice(0, 4); if (/^\d{4}$/.test(y)) set.add(y); });
+    return [...set].sort().reverse();
   }
 
   function renderTabla() {
     const wrap = root && root.querySelector('#ci-tabla');
     if (!wrap) return;
+    const yHoy = String(meta.hoy || '').slice(0, 4);
+    const anios = aniosDisponibles();
+    if (!anio || !anios.includes(anio)) anio = yHoy || anios[0];
     const q = filtro.trim().toUpperCase();
+    // Con búsqueda se busca en todos los años; sin búsqueda, solo el año elegido
+    // (el año actual incluye además todo lo pendiente, aunque su ETA sea de otro año)
+    const enAnio = r => {
+      const y = String(fechaRef(r) || '').slice(0, 4);
+      return anio === yHoy ? (!recep(r) || y === anio) : (recep(r) && y === anio);
+    };
+    const yEl = root.querySelector('#ci-years');
+    if (yEl) yEl.innerHTML = anios.map(y => `<button class="ci-year${!q && y === anio ? ' on' : ''}" data-anio="${y}">${y}</button>`).join('') +
+      (q ? '<span class="ci-years-note">buscando en todos los años</span>' : '');
+
     const lista = rows
-      .filter(r => !q || [r.contenedor, r.orden, r.proveedor, r.material, r.detalle, r.bodega, estadoDe(r)].join(' ').toUpperCase().includes(q))
+      .filter(r => q ? [r.contenedor, r.orden, r.proveedor, r.material, r.detalle, r.bodega, r.ge, estadoDe(r)].join(' ').toUpperCase().includes(q) : enAnio(r))
       .sort((a, b) =>
         ordenEstado(estadoDe(a)) - ordenEstado(estadoDe(b)) ||
         ((fechaRef(b) || '') + b.hora).localeCompare((fechaRef(a) || '') + a.hora) ||
@@ -254,17 +321,20 @@ const ContendedoresSection = (() => {
     const cuenta = {};
     lista.forEach(r => { const e = estadoDe(r); cuenta[e] = (cuenta[e] || 0) + 1; });
 
-    let grupo = null;
+    let grupo = null, anioGrupo = null;
     const filas = lista.map(r => {
       const estado = estadoDe(r);
       const bc = bodCls(r.bodega);
       let head = '';
       if (estado !== grupo) {
-        grupo = estado;
-        head = `<tr class="ci-grp ci-grp-${ordenEstado(estado)}"><td colspan="10">${esc(estado)} <span>${cuenta[estado]}</span></td></tr>`;
+        grupo = estado; anioGrupo = null;
+        head = `<tr class="ci-grp ci-grp-${ordenEstado(estado)}"><td colspan="11">${esc(estado)} <span>${cuenta[estado]}</span></td></tr>`;
       }
+      // al buscar en varios años: separador por año dentro de los recepcionados
+      const y = String(fechaRef(r) || '').slice(0, 4);
+      if (q && recep(r) && y !== anioGrupo) { anioGrupo = y; head += `<tr class="ci-ysep"><td colspan="11">${esc(y || 'Sin fecha')}</td></tr>`; }
       return head + `<tr class="${recep(r) ? '' : 'ci-pend'}">
-          <td class="c-n">${esc(r.n)}</td>
+          <td class="c-n${r.nAuto ? ' ci-nauto' : ''}"${r.nAuto ? ' title="N° asignado automáticamente por la web"' : ''}>${esc(r.n)}</td>
           <td class="c-lleg">${r.llegada ? fLarga(r.llegada) : fLarga(r.eta) + (r.eta ? ' (ETA)' : '')}</td>
           <td class="c-hora">${esc(r.hora) || '—'}</td>
           <td class="c-prov">${esc(r.proveedor) || '—'}</td>
@@ -273,12 +343,13 @@ const ContendedoresSection = (() => {
           <td class="c-mat" title="${esc(r.detalle || r.material)}">${esc(r.material)}</td>
           <td class="c-peso num">${kg(r.peso)}</td>
           <td class="c-bod">${r.bodega ? `<span class="ci-bod${bc ? ' ci-bod-' + bc : ''}">${esc(r.bodega)}</span>` : '—'}</td>
+          <td class="c-ge">${btnGE(r, true)}</td>
           <td class="c-est"><span class="ci-est ci-est-${ordenEstado(estado)}">${esc(estado)}</span></td></tr>`;
     }).join('');
 
     wrap.innerHTML = `<table class="ci-table">
-      <thead><tr><th>N°</th><th>Llegada</th><th>Hora</th><th>Proveedor</th><th>N° Orden</th><th>Contenedor</th><th>Material</th><th class="num">Peso</th><th>Bodega</th><th>Estado</th></tr></thead>
-      <tbody>${filas || '<tr><td colspan="10" class="ci-empty">No hay importaciones que coincidan con la búsqueda</td></tr>'}
+      <thead><tr><th>N°</th><th>Llegada</th><th>Hora</th><th>Proveedor</th><th>N° Orden</th><th>Contenedor</th><th>Material</th><th class="num">Peso</th><th>Bodega</th><th>GE</th><th>Estado</th></tr></thead>
+      <tbody>${filas || '<tr><td colspan="11" class="ci-empty">No hay importaciones que coincidan con la búsqueda</td></tr>'}
       </tbody></table>`;
   }
 
@@ -687,15 +758,31 @@ const ContendedoresSection = (() => {
       .ci-tag-pend{color:#92400e;background:#fef3c7}
       .ci-tag-next{color:#1e40af;background:#dbeafe}
       .ci-late{border-left-color:#dc2626}
+      .ci-item.ci-ok{background:#dcfce7 !important;border-left-color:#16a34a !important}
+      .ci-item.ci-ok b{color:#166534}
+      .ci-tag-ok{color:#166534;background:#bbf7d0}
+      .ci-cnt-ok{color:#15803d !important;font-weight:700}
+      .ci-ge{border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:10px;font-size:10.5px;font-weight:700;padding:0 7px;line-height:1.5;cursor:pointer;white-space:nowrap;font-family:inherit}
+      .ci-ge:hover{background:#dcfce7}
+      .ci-item .ci-ge{margin-left:4px}
+      .ci-kpi strong small{display:inline;font-size:12px;font-weight:500;color:#6b7280;margin:0}
+      .ci-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:8px}
+      .ci-tools .ci-search{margin-bottom:0}
+      .ci-years{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+      .ci-year{border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:3px 12px;font:inherit;font-size:12px;cursor:pointer;color:#374151}
+      .ci-year.on{background:#667eea;border-color:#667eea;color:#fff;font-weight:600}
+      .ci-years-note{font-size:12px;color:#6b7280;margin-left:4px}
+      .ci-ysep td{background:#f3f4f6;color:#4b5563;font-weight:700;font-size:11.5px;padding:3px 8px;letter-spacing:.04em}
+      .ci-nauto{color:#4338ca}
       .ci-late:not(.ci-b-ald):not(.ci-b-viel){background:#fef2f2}
       .ci-empty{color:#9ca3af;text-align:center;padding:30px 0}
       .ci-search{width:100%;max-width:420px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;margin-bottom:8px;font-size:13px}
       .ci-table-wrap{overflow-x:auto;background:#fff;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
       .ci-table{width:100%;border-collapse:collapse;font-size:12px;line-height:1.3}
-      .ci-table th{background:#f5f7fa;text-align:left;padding:6px 8px;font-size:11.5px;position:sticky;top:0;white-space:nowrap}
-      .ci-table td{padding:4px 8px;border-top:1px solid #f0f1f4;white-space:nowrap}
+      .ci-table th{background:#f5f7fa;text-align:left;padding:6px 6px;font-size:11.5px;position:sticky;top:0;white-space:nowrap}
+      .ci-table td{padding:4px 6px;border-top:1px solid #f0f1f4;white-space:nowrap}
       .ci-table .num{text-align:right}
-      .ci-table .c-mat{max-width:190px;overflow:hidden;text-overflow:ellipsis}
+      .ci-table .c-mat{max-width:140px;overflow:hidden;text-overflow:ellipsis}
       .ci-table .c-orden{max-width:150px;overflow:hidden;text-overflow:ellipsis}
       .ci-pend td{background:#fffbeb}
       .ci-grp td{background:#eef2ff;font-weight:700;font-size:12px;letter-spacing:.04em;color:#3730a3;padding:4px 8px}
@@ -775,6 +862,8 @@ const ContendedoresSection = (() => {
         .ci-table tr.ci-grp{display:block;background:none;box-shadow:none;padding:0;margin:14px 0 6px}
         .ci-table tr.ci-grp td{display:block;border-radius:8px;padding:8px 12px}
         .ci-table td.ci-empty{grid-column:1/-1}
+        .ci-table .c-ge{grid-column:1/-1}.ci-table .c-ge:empty{display:none}
+        .ci-table tr.ci-ysep{display:block;background:none;box-shadow:none;padding:0;margin:8px 0 4px}.ci-table tr.ci-ysep td{display:block;border-radius:6px}
         .ci-toast{left:16px;right:16px;bottom:16px;text-align:center}
       }
     `;
@@ -796,7 +885,7 @@ const ContendedoresSection = (() => {
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Respuesta inválida');
     if (!meta.hoy) meta = { hoy: data.hoy, ahora: data.ahora, sync: data.sync };
-    rows = unir(data.rows, hist ? hist.rows : []);
+    rows = preparar(data.rows, data.hoy);
     return rows;
   }
 

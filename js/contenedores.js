@@ -678,7 +678,7 @@ const ContendedoresSection = (() => {
       .ci-sw-ald{background:#fce7f3;border:2px solid #ec4899}
       .ci-sw-viel{background:#fef9c3;border:2px solid #eab308}
       .ci-item small{display:block;color:#6b7280;font-size:12px;margin-top:2px}
-      .ci-pl{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:10px;font-size:11px;font-weight:700;padding:1px 8px;cursor:pointer;margin-left:4px;white-space:nowrap;font-family:inherit}
+      .ci-pl{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:10px;font-size:10.5px;font-weight:700;padding:0 7px;line-height:1.5;cursor:pointer;margin-left:4px;white-space:nowrap;font-family:inherit}
       .ci-pl:hover{background:#e0e7ff}
       .ci-pl-no{background:#fff;border-style:dashed;color:#6b7280;border-color:#d1d5db}
       .ci-pl-pdf{margin:0 8px 0 0;font-size:11px}
@@ -689,25 +689,25 @@ const ContendedoresSection = (() => {
       .ci-late{border-left-color:#dc2626}
       .ci-late:not(.ci-b-ald):not(.ci-b-viel){background:#fef2f2}
       .ci-empty{color:#9ca3af;text-align:center;padding:30px 0}
-      .ci-search{width:100%;max-width:480px;padding:9px 12px;border:1px solid #d1d5db;border-radius:6px;margin-bottom:12px;font-size:14px}
+      .ci-search{width:100%;max-width:420px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;margin-bottom:8px;font-size:13px}
       .ci-table-wrap{overflow-x:auto;background:#fff;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-      .ci-table{width:100%;border-collapse:collapse;font-size:13px}
-      .ci-table th{background:#f5f7fa;text-align:left;padding:10px;position:sticky;top:0;white-space:nowrap}
-      .ci-table td{padding:8px 10px;border-top:1px solid #f0f1f4;white-space:nowrap}
+      .ci-table{width:100%;border-collapse:collapse;font-size:12px;line-height:1.3}
+      .ci-table th{background:#f5f7fa;text-align:left;padding:6px 8px;font-size:11.5px;position:sticky;top:0;white-space:nowrap}
+      .ci-table td{padding:4px 8px;border-top:1px solid #f0f1f4;white-space:nowrap}
       .ci-table .num{text-align:right}
       .ci-table .c-mat{max-width:190px;overflow:hidden;text-overflow:ellipsis}
       .ci-table .c-orden{max-width:150px;overflow:hidden;text-overflow:ellipsis}
       .ci-pend td{background:#fffbeb}
-      .ci-grp td{background:#eef2ff;font-weight:700;font-size:12px;letter-spacing:.04em;color:#3730a3;padding:7px 10px}
+      .ci-grp td{background:#eef2ff;font-weight:700;font-size:12px;letter-spacing:.04em;color:#3730a3;padding:4px 8px}
       .ci-grp td span{background:#fff;border-radius:10px;padding:1px 8px;margin-left:6px;font-size:11px}
       .ci-grp-0 td{background:#fee2e2;color:#991b1b}
       .ci-grp-1 td{background:#e0e7ff;color:#3730a3}
       .ci-grp-2 td{background:#fef3c7;color:#92400e}
       .ci-grp-4 td{background:#dcfce7;color:#166534}
-      .ci-bod{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#f3f4f6}
+      .ci-bod{display:inline-block;padding:0 7px;border-radius:10px;font-size:11px;line-height:1.6;background:#f3f4f6}
       .ci-bod-ald{background:#fce7f3;color:#9d174d}
       .ci-bod-viel{background:#fef9c3;color:#854d0e}
-      .ci-est{font-size:12px;font-weight:600}
+      .ci-est{font-size:11px;font-weight:600}
       .ci-est-0{color:#b91c1c}.ci-est-1{color:#4338ca}.ci-est-2{color:#b45309}.ci-est-4{color:#15803d}
       .ci-note{background:#eff6ff;color:#1e40af;border-radius:8px;padding:10px 12px;font-size:13px;margin:0 0 14px}
       .ci-toast{position:fixed;bottom:24px;right:24px;background:#1e7b34;color:#fff;padding:12px 18px;border-radius:8px;z-index:9999;font-size:14px}

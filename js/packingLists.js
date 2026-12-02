@@ -838,14 +838,14 @@ const PackingLists = (() => {
         vistos.add(k);
         return String(r.estado || '').toUpperCase().includes('RECEPCIONADO') && GESoftland.listaGE(r.ge).length;
       });
-      await Promise.all([GESoftland.cargar(''), GESoftland.cargarPesos()]);
+      await Promise.all([GESoftland.cargar(''), GESoftland.cargarPesos(), GESoftland.cargar02().catch(() => null)]);
       ge_ = cand.map(r => {
         const c = norm(r.contenedor);
         const guias = GESoftland.buscarTodas(r);
         const ges = GESoftland.listaGE(r.ge);
         let motivo = '';
         if (!/^[A-Z]{4}\d{7}$/.test(c)) motivo = `N° de contenedor no válido ("${r.contenedor}")`;
-        else if (!guias.length) motivo = `GE ${ges.join(' / ')} no está en Softland`;
+        else if (!guias.length) motivo = `GE ${ges.join(' / ')} no está en Softland (concepto 10 ni Compra con Factura)`;
         else if (guias.length < ges.length) motivo = `Solo se encontró ${guias.length} de ${ges.length} guías`;
         const l = guias.length ? GESoftland.lineasPL(guias) : [];
         const valido = /^[A-Z]{4}\d{7}$/.test(c);

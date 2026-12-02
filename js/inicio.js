@@ -148,8 +148,11 @@ const InicioSection = (() => {
     const hoyAntes = g.hoy.filter(r => r.tagCls !== 'late');
     const manana = g.dias.filter(r => r.tagCls === 'next');
     const porInformar = g.dias.filter(r => r.tagCls === 'pend');
+    // recepcionados hoy: se quedan en la lista, en verde
+    const listos = (g.hoyOk || []).slice().sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+    const delDia = hoyAntes.length + listos.length;
 
-    const item = (r, extra = '') => `<li class="in-cont-item${bodCls(r.bodega) ? ' in-b-' + bodCls(r.bodega) : ''}">
+    const item = (r, extra = '') => `<li class="in-cont-item${r.__ok ? ' in-ok' : bodCls(r.bodega) ? ' in-b-' + bodCls(r.bodega) : ''}">
         <b>${esc(r.contenedor)}</b>${extra}
         <span>${r.hora ? esc(r.hora) + ' · ' : ''}${esc(r.material || '')} · ${esc(r.bodega || 'sin bodega')}</span>
       </li>`;
@@ -157,17 +160,19 @@ const InicioSection = (() => {
     const lista = (titulo, arr, extra) => arr.length
       ? `<h4>${titulo}</h4><ul class="in-list">${arr.map(r => item(r, extra ? extra(r) : '')).join('')}</ul>` : '';
 
-    kpi('k-cont', nf(hoyAntes.length + atrasados.length), atrasados.length ? `${atrasados.length} atrasados` : `${manana.length} mañana`, atrasados.length ? 'bad' : '');
+    kpi('k-cont', listos.length ? `${listos.length}/${delDia}` : nf(hoyAntes.length + atrasados.length),
+      atrasados.length ? `${atrasados.length} atrasados` : listos.length ? `recepcionados · ${hoyAntes.length} por llegar` : `${manana.length} mañana`, atrasados.length ? 'bad' : '');
     pintar('in-cont', `
       <div class="in-minis">
-        ${mini('Hoy antes de ' + g.horaLimite, hoyAntes.length)}
+        ${mini('Hoy antes de ' + g.horaLimite, delDia)}
+        ${listos.length ? mini('Recepcionados', `${listos.length}/${delDia}`, 'ok') : ''}
         ${mini('Mañana', manana.length)}
         ${mini('Por informar', porInformar.length, porInformar.length ? 'warn' : '')}
         ${atrasados.length ? mini('Atrasados', atrasados.length, 'bad') : ''}
       </div>
       ${lista('Atrasados', atrasados, () => ' <em class="tag-late">atrasado</em>')}
-      ${lista('Llegan hoy', hoyAntes)}
-      ${!hoyAntes.length && !atrasados.length ? '<p class="in-vacio">No hay contenedores para hoy antes de las ' + g.horaLimite + '.</p>' : ''}
+      ${delDia ? `<h4>Llegan hoy</h4><ul class="in-list">${hoyAntes.map(r => item(r)).join('')}${listos.map(r => item({ ...r, __ok: true }, ` <em class="tag-ok">✅ N° ${esc(r.n)}</em>`)).join('')}</ul>` : ''}
+      ${!delDia && !atrasados.length ? '<p class="in-vacio">No hay contenedores para hoy antes de las ' + g.horaLimite + '.</p>' : ''}
       ${lista('Mañana', manana.slice(0, 6))}
       ${manana.length > 6 ? `<p class="in-mas">y ${manana.length - 6} más…</p>` : ''}`);
   }
@@ -420,6 +425,9 @@ const InicioSection = (() => {
       .in-list li strong{color:#1f2937}
       .in-b-ald{background:#fce7f3 !important;border-left-color:#ec4899 !important}
       .in-b-viel{background:#fef9c3 !important;border-left-color:#eab308 !important}
+      .in-ok{background:#dcfce7 !important;border-left-color:#16a34a !important}
+      .in-ok b{color:#166534}
+      .tag-ok{font-style:normal;background:#bbf7d0;color:#166534;border-radius:8px;padding:1px 7px;font-size:11px;margin-left:4px;font-weight:600}
       .tag-late{font-style:normal;background:#fee2e2;color:#b91c1c;border-radius:8px;padding:1px 7px;font-size:11px;margin-left:4px}
       .in-chips{display:flex;flex-wrap:wrap;gap:6px}
       .in-chips span{background:#eef2ff;color:#3730a3;border-radius:999px;padding:3px 10px;font-size:12px}

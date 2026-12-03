@@ -7,6 +7,9 @@
    despachar) y agrega al final los productos sin reposición
    disponible, para evaluar compra.
 
+   Cada tabla de traslado muestra Código, Producto, U/M, el stock
+   actual de la bodega de destino (en enteros) y "Solicitado".
+
    La columna "Solicitado" muestra, por fila:
    - Si se anotó una cantidad de Pallets en la vista de Análisis:
      "<pallets> Pallets" (reemplaza la cantidad calculada — es
@@ -30,6 +33,18 @@ const ReposicionOutputPdf = (() => {
 
   function nombreUnidad(unidad) {
     return NOMBRES_UNIDAD[unidad] || unidad;
+  }
+
+  // "SAN FRANCISCO 918" -> "SF 918", "ALDUNATE" -> "Aldunate" (como en Solicitud de productos)
+  function nombreBodega(label) {
+    const u = String(label || '').toUpperCase();
+    if (/FRANCISCO|918/.test(u)) return 'SF 918';
+    return u.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+  }
+
+  function stockEntero(v) {
+    const n = Number(v);
+    return isNaN(n) ? '' : Math.round(n).toLocaleString('es-CL');
   }
 
   function textoSolicitado(f) {
@@ -75,13 +90,17 @@ const ReposicionOutputPdf = (() => {
 
       doc.autoTable({
         startY: y + 20,
-        head: [['Cod. Producto', 'Producto', 'Solicitado']],
-        body: grupos[key].map(f => [f.codigo, f.nombre, textoSolicitado(f)]),
+        // Igual que en Solicitud de productos: junto a lo pedido se muestra el
+        // stock actual de la bodega que recibe (en enteros).
+        head: [['Cod. Producto', 'Producto', 'U/M', `Stock ${nombreBodega(grupos[key][0].destinoLabel)}`, 'Solicitado']],
+        body: grupos[key].map(f => [f.codigo, f.nombre, f.unidad, stockEntero(f.stockDestino), textoSolicitado(f)]),
         styles: { font: 'helvetica', fontSize: 9, cellPadding: 4, lineWidth: 0.5 },
         headStyles: { fillColor: [21, 101, 192], textColor: [255, 255, 255], fontStyle: 'bold' },
         columnStyles: {
           0: { cellWidth: 90 },
-          2: { cellWidth: 130, halign: 'right' }
+          2: { cellWidth: 36, halign: 'center' },
+          3: { cellWidth: 84, halign: 'right' },
+          4: { cellWidth: 100, halign: 'right' }
         },
         theme: 'grid',
         margin: { left: 24, right: 24 }

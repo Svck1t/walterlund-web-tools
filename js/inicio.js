@@ -348,8 +348,24 @@ const InicioSection = (() => {
       if (!c || !c.D) throw new Error('La planilla de Kao no respondió. Intenta con 🔄 Actualizar.');
       d = c.D; copia = new Date(c.at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     }
-    const ps = d.producciones || [];
+    const ps = (d.producciones || []).slice();
     const fecha = p => (p.fecha instanceof Date ? isoLocal(p.fecha) : String(p.fecha)).slice(0, 10);
+    // Producciones de Softland (guías E-10) que aún no se agregan a la planilla: la sección Kao las guarda
+    // recién al abrirla, así que aquí se suman para que el Inicio muestre lo de hoy sin tener que entrar a Kao.
+    try {
+      const desde = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+      const r = await (await fetch('/api/guia?recepciones=10&desde=' + desde, { cache: 'no-store' })).json();
+      if (r.ok) {
+        const num = v => { const n = typeof v === 'number' ? v : Number(String(v).replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+        const codigos = new Set((d.colores || []).map(c => c.codigo).filter(Boolean));
+        const ya = new Set(ps.map(p => [p.folio, p.codigo, num(p.kg)].join('|')));
+        (r.docs || []).filter(x => x.estado !== 'Nula').forEach(x => (x.lineas || []).forEach(l => {
+          const it = { fecha: String(x.fecha).slice(0, 10), folio: String(x.folio), codigo: String(l.codigo), descripcion: l.descripcion, kg: Number(l.cantidad) || 0, cliente: '' };
+          const k = [it.folio, it.codigo, num(it.kg)].join('|');
+          if (codigos.has(it.codigo) && !ya.has(k)) { ya.add(k); ps.push(it); }
+        }));
+      }
+    } catch (_) { /* sin Softland: se muestra solo la planilla */ }
     const ym = hoyIso.slice(0, 7), [y, m] = ym.split('-').map(Number);
     const ymAnt = m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
     const delMes = k => ps.filter(p => fecha(p).startsWith(k));

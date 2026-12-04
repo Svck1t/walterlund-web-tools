@@ -186,7 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let actual = { section: 'inicio', desde: Date.now(), n: 0 }, tRedibujo = null;
   const ocupado = () => { const a = document.activeElement; return (a && content.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('dialog[open]'); };
   window.addEventListener('wl:datos-nuevos', () => {
-    if (Date.now() - actual.desde > 20000 || actual.n >= 3 || ['control-facturas', 'bodega'].includes(actual.section)) return;
+    if (Date.now() - actual.desde > 20000 || actual.n >= 3 || ['control-facturas', 'bodega', 'stock'].includes(actual.section)) return;
     clearTimeout(tRedibujo);
     const intentar = (n = 0) => {
       if (Date.now() - actual.desde > 30000) return;

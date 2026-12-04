@@ -321,6 +321,11 @@ const ContendedoresSection = (() => {
     const cuenta = {};
     lista.forEach(r => { const e = estadoDe(r); cuenta[e] = (cuenta[e] || 0) + 1; });
 
+    const DIA3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const fGuion = iso => iso ? fLarga(iso).replace(/\//g, '-') : '';
+    const diaDe = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number); return DIA3[new Date(y, m - 1, d).getDay()]; };
+    const vacio = '<span class="ci-vacio">—</span>';
+
     let grupo = null, anioGrupo = null;
     const filas = lista.map(r => {
       const estado = estadoDe(r);
@@ -328,29 +333,29 @@ const ContendedoresSection = (() => {
       let head = '';
       if (estado !== grupo) {
         grupo = estado; anioGrupo = null;
-        head = `<tr class="ci-grp ci-grp-${ordenEstado(estado)}"><td colspan="11">${esc(estado)} <span>${cuenta[estado]}</span></td></tr>`;
+        head = `<tr class="ci-grp ci-grp-${ordenEstado(estado)}"><td colspan="8"><i></i>${esc(estado)} <span>${cuenta[estado]}</span></td></tr>`;
       }
       // al buscar en varios años: separador por año dentro de los recepcionados
       const y = String(fechaRef(r) || '').slice(0, 4);
-      if (q && recep(r) && y !== anioGrupo) { anioGrupo = y; head += `<tr class="ci-ysep"><td colspan="11">${esc(y || 'Sin fecha')}</td></tr>`; }
+      if (q && recep(r) && y !== anioGrupo) { anioGrupo = y; head += `<tr class="ci-ysep"><td colspan="8">${esc(y || 'Sin fecha')}</td></tr>`; }
+      const fecha = r.llegada || r.eta;
+      const subFecha = r.llegada ? [diaDe(r.llegada), r.hora].filter(Boolean).join(' · ') : (r.eta ? 'ETA · sin llegada' : '');
       return head + `<tr class="${recep(r) ? '' : 'ci-pend'}">
-          <td class="c-n${r.nAuto ? ' ci-nauto' : ''}"${r.nAuto ? ' title="N° asignado automáticamente por la web"' : ''}>${esc(r.n)}</td>
-          <td class="c-lleg">${r.llegada ? fLarga(r.llegada) : fLarga(r.eta) + (r.eta ? ' (ETA)' : '')}</td>
-          <td class="c-hora">${esc(r.hora) || '—'}</td>
-          <td class="c-prov">${esc(r.proveedor) || '—'}</td>
-          <td class="c-orden">${esc(r.orden)}</td>
-          <td class="c-cont"><b>${esc(r.contenedor)}</b> ${badgePL(r)}</td>
-          <td class="c-mat" title="${esc(r.detalle || r.material)}">${esc(r.material)}</td>
-          <td class="c-peso num">${kg(r.peso)}</td>
-          <td class="c-bod">${r.bodega ? `<span class="ci-bod${bc ? ' ci-bod-' + bc : ''}">${esc(r.bodega)}</span>` : '—'}</td>
-          <td class="c-ge">${btnGE(r, true)}</td>
+          <td class="c-n${r.nAuto ? ' ci-nauto' : ''}"${r.nAuto ? ' title="N° asignado automáticamente por la web"' : ''}>${esc(r.n) || vacio}</td>
+          <td class="c-cont"><div class="ci-l1"><b>${esc(r.contenedor)}</b> ${badgePL(r)}</div><div class="ci-sub" title="N° de orden">${esc(r.orden) || '—'}</div></td>
+          <td class="c-lleg">${fecha ? fGuion(fecha) : vacio}${subFecha ? `<div class="ci-sub">${esc(subFecha)}</div>` : ''}</td>
+          <td class="c-prov">${esc(r.proveedor) || vacio}<div class="ci-sub" title="${esc(r.detalle || r.material)}">${esc(r.material) || '—'}</div></td>
+          <td class="c-peso num">${r.peso ? kg(r.peso) : vacio}</td>
+          <td class="c-bod">${r.bodega ? `<span class="ci-bod${bc ? ' ci-bod-' + bc : ''}">${esc(r.bodega)}</span>` : vacio}</td>
+          <td class="c-ge">${btnGE(r, true) || vacio}</td>
           <td class="c-est"><span class="ci-est ci-est-${ordenEstado(estado)}">${esc(estado)}</span></td></tr>`;
     }).join('');
 
-    wrap.innerHTML = `<table class="ci-table">
-      <thead><tr><th>N°</th><th>Llegada</th><th>Hora</th><th>Proveedor</th><th>N° Orden</th><th>Contenedor</th><th>Material</th><th class="num">Peso</th><th>Bodega</th><th>GE</th><th>Estado</th></tr></thead>
-      <tbody>${filas || '<tr><td colspan="11" class="ci-empty">No hay importaciones que coincidan con la búsqueda</td></tr>'}
-      </tbody></table>`;
+    wrap.innerHTML = `<table class="ci-table ci-lista">
+      <thead><tr><th class="c-n">N°</th><th>Contenedor · Orden</th><th>Llegada</th><th>Proveedor · Material</th><th class="num">Peso</th><th>Bodega</th><th>GE</th><th>Estado</th></tr></thead>
+      <tbody>${filas || '<tr><td colspan="8" class="ci-empty">No hay importaciones que coincidan con la búsqueda</td></tr>'}
+      </tbody></table>
+      <div class="ci-count">${lista.length} contenedor${lista.length === 1 ? '' : 'es'}</div>`;
   }
 
   // ============ DASHBOARD ============
@@ -796,6 +801,28 @@ const ContendedoresSection = (() => {
       .ci-bod-viel{background:#fef9c3;color:#854d0e}
       .ci-est{font-size:11px;font-weight:600}
       .ci-est-0{color:#b91c1c}.ci-est-1{color:#4338ca}.ci-est-2{color:#b45309}.ci-est-4{color:#15803d}
+      /* Todas las importaciones: mismo estilo que el listado de Despachos */
+      .ci-lista{font-size:13px;line-height:1.35}
+      .ci-lista th{background:#f5f7fa;color:#8a97a5;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:8px 12px;border-bottom:1px solid #e1e5ea}
+      .ci-lista td{padding:6px 12px;border-top:0;border-bottom:1px solid #e1e5ea;color:#1c2733;vertical-align:middle}
+      .ci-lista tbody tr:hover td{background:#f8fafc}
+      .ci-lista .ci-pend td{background:#fff}
+      .ci-lista .c-n{width:44px;font-weight:700;color:#1c2733}
+      .ci-lista .c-n.ci-nauto{color:#4338ca}
+      .ci-lista .c-cont b{font-weight:700;letter-spacing:.01em}
+      .ci-lista .ci-l1{display:flex;align-items:center;gap:6px}
+      .ci-sub{font-size:11.5px;color:#8a97a5;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+      .ci-vacio{color:#c0c8d2}
+      .ci-lista .c-peso{color:#5b6b7a}
+      .ci-lista .ci-bod{padding:2px 9px;font-size:11.5px;font-weight:500;border-radius:999px}
+      .ci-lista .ci-est{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
+      .ci-lista .ci-est-0{background:#fee2e2}.ci-lista .ci-est-1{background:#e0e7ff}.ci-lista .ci-est-2{background:#fef3c7}.ci-lista .ci-est-4{background:#dcfce7}
+      .ci-lista .ci-grp td{background:#f8fafc;color:#5b6b7a;font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:7px 12px;border-bottom:1px solid #e1e5ea}
+      .ci-lista .ci-grp td i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px;background:#94a3b8}
+      .ci-lista .ci-grp-0 td i{background:#dc2626}.ci-lista .ci-grp-1 td i{background:#6366f1}.ci-lista .ci-grp-2 td i{background:#f59e0b}.ci-lista .ci-grp-4 td i{background:#16a34a}
+      .ci-lista .ci-grp td span{background:#e8edf3;color:#5b6b7a;border-radius:999px;padding:1px 8px;margin-left:6px;font-size:11px;letter-spacing:0}
+      .ci-lista .ci-ysep td{background:#fff;color:#1c2733;font-size:12px;font-weight:700;padding:10px 12px 4px}
+      .ci-count{font-size:12px;color:#8a97a5;padding:8px 12px}
       .ci-note{background:#eff6ff;color:#1e40af;border-radius:8px;padding:10px 12px;font-size:13px;margin:0 0 14px}
       .ci-toast{position:fixed;bottom:24px;right:24px;background:#1e7b34;color:#fff;padding:12px 18px;border-radius:8px;z-index:9999;font-size:14px}
       .ci-toast-err{background:#b91c1c}
@@ -863,6 +890,16 @@ const ContendedoresSection = (() => {
         .ci-table tr.ci-grp td{display:block;border-radius:8px;padding:8px 12px}
         .ci-table td.ci-empty{grid-column:1/-1}
         .ci-table .c-ge{grid-column:1/-1}.ci-table .c-ge:empty{display:none}
+        .ci-lista tr:not(.ci-grp):not(.ci-ysep){grid-template-columns:1fr auto;grid-template-areas:"cont est" "lleg bod" "prov peso" "ge n"}
+        .ci-lista .c-n{display:block;grid-area:n;text-align:right;font-size:12px;width:auto}
+        .ci-lista .c-n:has(.ci-vacio){display:none}
+        .ci-lista .c-lleg,.ci-lista .c-prov{font-size:13px}
+        .ci-lista .c-prov{grid-area:prov;color:#1c2733}
+        .ci-lista .c-ge{grid-area:ge;grid-column:auto}
+        .ci-lista .c-ge:has(.ci-vacio){display:none}
+        .ci-lista td{border:0;padding:0}
+        .ci-lista .ci-sub{max-width:none}
+        .ci-lista .ci-grp td{border-radius:8px}
         .ci-table tr.ci-ysep{display:block;background:none;box-shadow:none;padding:0;margin:8px 0 4px}.ci-table tr.ci-ysep td{display:block;border-radius:6px}
         .ci-toast{left:16px;right:16px;bottom:16px;text-align:center}
       }

@@ -69,13 +69,13 @@
   const leer = k => tx('readonly', s => s.get(k));
   const guardar = (k, v) => tx('readwrite', s => s.put(v, k));
 
-  const respuesta = c => new Response(c.body, { status: c.status, headers: { 'Content-Type': c.tipo || 'application/json' } });
+  const respuesta = c => new Response(c.body, { status: c.status, headers: { 'Content-Type': c.tipo || 'application/json', ...(c.gen ? { 'X-Stock-Generado': c.gen } : {}) } });
   async function deRed(url, init, clave) {
     const r = await nativo(url, init);
     if (r.ok) {
       const body = await r.clone().text();
       // no se guardan respuestas de error de las APIs ({"ok":false…})
-      if (!/^\s*\{\s*"ok"\s*:\s*false/.test(body)) guardar(clave, { at: Date.now(), body, status: r.status, tipo: r.headers.get('Content-Type') });
+      if (!/^\s*\{\s*"ok"\s*:\s*false/.test(body)) await guardar(clave, { at: Date.now(), body, status: r.status, tipo: r.headers.get('Content-Type'), gen: r.headers.get('X-Stock-Generado') });
     }
     return r;
   }

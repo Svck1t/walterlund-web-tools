@@ -9,6 +9,9 @@
 // Después de un cambio (POST) a una API, sus lecturas van directo a la red por 2 min,
 // para que nunca se vea un dato viejo justo después de guardar algo.
 // Se usa IndexedDB y no localStorage porque las copias suman varios MB.
+// Botones "Actualizar": durante 20 s todas las lecturas van directo a la red (sin copia).
+// Si la actualización en segundo plano falla, se avisa abajo a la derecha de qué datos se están
+// mostrando guardados y de cuándo son (antes fallaba en silencio y se veían datos viejos por días).
 // =====================================================
 (() => {
   if (!window.indexedDB || !window.fetch) return;
@@ -22,6 +25,39 @@
   const nativo = window.fetch.bind(window);
   const base = u => u.split('?')[0];
   const sucio = new Map();   // base de API -> hasta cuándo (ms) leer directo de la red
+  let directoHasta = 0;      // botón "Actualizar": todo directo de la red hasta esta hora (ms)
+  const directo = (ms = 20000) => { directoHasta = Date.now() + ms; };
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button');
+    if (b && /actualizar/i.test(b.textContent || '')) directo();
+  }, true);
+
+  // ---------- Aviso de datos sin actualizar ----------
+  const FUENTES = [[/script\.google\.com/, 'Importaciones'], [/despachos/, 'Despachos'], [/traslados/, 'Traslados'], [/guia\?recepciones/, 'Guías de Softland'],
+    [/guia\?lista/, 'Guías de Softland'], [/packing-lists/, 'Packing lists'], [/stock/, 'Stock'], [/parciales/, 'Parciales'], [/llegadas/, 'Llegadas'], [/descargas/, 'Descargas']];
+  const nombre = rel => (FUENTES.find(([re]) => re.test(rel)) || [0, 'Datos'])[1];
+  const fallas = new Map();  // nombre -> { at, error }
+  const hace = ms => { const m = Math.round(ms / 60000); return m < 60 ? `hace ${m} min` : m < 48 * 60 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+  const fecha = t => new Date(t).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  function pintarAviso() {
+    let el = document.getElementById('wl-aviso-red');
+    if (!fallas.size) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'wl-aviso-red';
+      el.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;max-width:380px;background:#fff7ed;border:1px solid #fdba74;color:#7c2d12;border-radius:10px;padding:10px 12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.15)';
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-x]')) { fallas.clear(); el.remove(); }
+        if (e.target.closest('[data-re]')) { fallas.clear(); el.remove(); directo(); location.reload(); }
+      });
+      document.body.appendChild(el);
+    }
+    const lis = [...fallas].map(([n, f]) => `<li><b>${n}</b>: se muestra lo guardado del ${fecha(f.at)} (${hace(Date.now() - f.at)})${f.error ? ` · <i>${String(f.error).replace(/[<>&]/g, '').slice(0, 90)}</i>` : ''}</li>`).join('');
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><b>⚠️ No se pudo actualizar</b><button data-x style="border:0;background:none;cursor:pointer;font-size:15px;line-height:1">✕</button></div>
+      <ul style="margin:6px 0 8px;padding-left:18px">${lis}</ul>
+      <button data-re style="border:1px solid #fb923c;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit">🔄 Reintentar</button>`;
+  }
+  const avisar = (rel, at, error) => { fallas.set(nombre(rel), { at, error }); pintarAviso(); };
+  const resuelto = rel => { if (fallas.delete(nombre(rel))) pintarAviso(); };
 
   let dbP = null;
   const db = () => dbP || (dbP = new Promise((res, rej) => {
@@ -56,17 +92,36 @@
       }
       if (!CACHEAR.some(re => re.test(rel))) return nativo(input, init);
       const clave = rel;
-      if ((sucio.get(base(rel)) || 0) > Date.now()) return deRed(input, init, clave);
+      if (directoHasta > Date.now() || (sucio.get(base(rel)) || 0) > Date.now()) {
+        // directo de la red; si falla y hay copia, se usa la copia pero se avisa
+        try {
+          const r = await deRed(input, init, clave);
+          const txt = await r.clone().text();
+          if (r.ok && !/^\s*\{\s*"ok"\s*:\s*false/.test(txt)) { resuelto(rel); return r; }
+          const c = await leer(clave);
+          if (!c) return r;
+          avisar(rel, c.at, r.ok ? (JSON.parse(txt).error || 'respuesta con error') : 'HTTP ' + r.status);
+          return respuesta(c);
+        } catch (err) {
+          const c = await leer(clave);
+          if (!c) throw err;
+          avisar(rel, c.at, err.message); return respuesta(c);
+        }
+      }
       const c = await leer(clave);
       if (!c || Date.now() - c.at > MAX_DIAS * 864e5) return deRed(input, init, clave);
       // copia al instante + actualización en segundo plano
       deRed(input, init, clave).then(async r => {
-        if (!r.ok) return;
         const body = await r.clone().text();
+        if (!r.ok || /^\s*\{\s*"ok"\s*:\s*false/.test(body)) {
+          let e = 'HTTP ' + r.status; try { e = JSON.parse(body).error || e; } catch (_) {}
+          avisar(rel, c.at, e); return;
+        }
+        resuelto(rel);
         if (body !== c.body) window.dispatchEvent(new CustomEvent('wl:datos-nuevos', { detail: { url: rel } }));
-      }).catch(() => {});
+      }).catch(err => avisar(rel, c.at, err && err.message));
       return respuesta(c);
     } catch (_) { return nativo(input, init); }
   };
-  window.WLCache = { borrar: () => tx('readwrite', s => s.clear()) };
+  window.WLCache = { borrar: () => tx('readwrite', s => s.clear()), directo };
 })();

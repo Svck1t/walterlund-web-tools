@@ -11,6 +11,7 @@ const StockSection = (() => {
   let allRecords = [];   // todo lo importado del Excel o del stock en vivo
   let searchMode = 'contains';
   let soloConStock = true;
+  let busqueda = '', familiaSel = '';   // se recuerdan si la sección se vuelve a dibujar
 
   // Peso unitario y nombre de familia: el export en vivo no los trae, salen del
   // informe Softland "Stock Acumulado Valorizado" (data/productos-pesos.json)
@@ -51,10 +52,10 @@ const StockSection = (() => {
         <div class="filter-body">
           <div class="field">
             <label>PRODUCTO</label>
-            <input type="text" id="searchInput" placeholder="Buscar por código o nombre" autocomplete="off">
+            <input type="text" id="searchInput" placeholder="Buscar por código o nombre" autocomplete="off" value="${String(busqueda).replace(/"/g, '&quot;')}">
             <div class="search-mode">
-              <label><input type="radio" name="mode" value="contains" checked> Contiene</label>
-              <label><input type="radio" name="mode" value="starts"> Comienza con</label>
+              <label><input type="radio" name="mode" value="contains" ${searchMode === 'contains' ? 'checked' : ''}> Contiene</label>
+              <label><input type="radio" name="mode" value="starts" ${searchMode === 'starts' ? 'checked' : ''}> Comienza con</label>
               <label><input type="checkbox" id="soloConStock" ${soloConStock ? 'checked' : ''}> Solo con stock</label>
             </div>
           </div>
@@ -164,14 +165,16 @@ const StockSection = (() => {
     if (!select) return;
     const familias = [...new Set(allRecords.map(r => r.grupo).filter(Boolean))].sort();
     const nombre = f => (maestro && maestro.grupos[f]) ? `${f} — ${maestro.grupos[f]}` : f;
-    const actual = select.value;
+    const actual = select.value || familiaSel;
     select.innerHTML = '<option value="">Todas</option>' +
       familias.map(f => `<option value="${f}"${f === actual ? ' selected' : ''}>${nombre(f)}</option>`).join('');
   }
 
   function runSearch() {
+    if (!document.getElementById('searchInput')) return;   // la sección ya no está en pantalla
     const query = document.getElementById('searchInput').value;
     const familia = document.getElementById('familiaSelect').value;
+    busqueda = query; familiaSel = familia;
 
     let results = SmartSearch.search(query, searchMode, allRecords);
     if (familia) {
@@ -193,6 +196,7 @@ const StockSection = (() => {
     document.getElementById('searchInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') runSearch();
     });
+    document.getElementById('searchInput').addEventListener('input', (e) => { busqueda = e.target.value; });
 
     document.getElementById('familiaSelect').addEventListener('change', runSearch);
 
@@ -219,6 +223,7 @@ const StockSection = (() => {
     document.getElementById('clearBtn').addEventListener('click', () => {
       document.getElementById('searchInput').value = '';
       document.getElementById('familiaSelect').value = '';
+      busqueda = ''; familiaSel = '';
       document.getElementById('resultsPanel').innerHTML = renderResults([], true);
     });
 
@@ -317,9 +322,16 @@ const StockSection = (() => {
     container.innerHTML = template();
     populateFamilias();
     attachEvents();
+    if (allRecords.length && busqueda) runSearch();   // vuelve a mostrar lo que se estaba buscando
     // Al entrar a la sección: refresca si no hay datos o si la carga en vivo tiene más de 1 minuto
     if (!allRecords.length || (cargadoEn && Date.now() - cargadoEn > VIGENCIA_MS)) cargarEnVivo();
   }
+
+  // Llegó un stock más nuevo (la copia guardada se actualizó en segundo plano): se recarga
+  // sin volver a dibujar la sección, así no se borra lo que se está escribiendo o buscando.
+  window.addEventListener('wl:datos-nuevos', e => {
+    if (/^\/api\/stock-live/.test((e.detail && e.detail.url) || '') && document.getElementById('importStatus')) cargarEnVivo();
+  });
 
   return { render };
 })();
